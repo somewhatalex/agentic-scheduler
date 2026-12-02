@@ -10,10 +10,12 @@ The answer must count the time spent predicting.
 
 ## Where we are
 
-- **Built:** data processing, and (in PR #1, not merged) a simulator with
-  first-come-first-served (FCFS), Agentix-style, stand-in SSJF, and
-  perfect-information schedulers.
-- **Not built:** any predictor, prediction scores, or our scheduler.
+- **Built:** data processing; the simulator and baselines; three predictors
+  (average by step, boosted trees, trees + text); our scheduler; "predict once,
+  then count down"; prediction time; and perfect information without interrupting.
+- **Not built:** BERT, real SSJF, plain "predict once," scores by step, and tests
+  on unseen data.
+- **Outside the proposal:** trees + text uses word counts. It does not replace BERT.
 
 ## Approach
 
@@ -45,13 +47,14 @@ the dataset has saved tool answers, not working tools.
 
 | Date | Work | Done when |
 | --- | --- | --- |
-| Dec 2-3 | **Review and merge PR #1.** New work can start on a copy of its branch. | It is on `main` |
+| Done | **Merge PR #1 and PR #2.** | On `main` |
+| Dec 3 | **Merge the fair-comparison branch.** | It is on `main` |
 | Dec 2-3 | **Get a random sample:** all 5,968 search tasks, plus 20,000 from each other file. | About 4,200 complete test tasks (estimate) |
-| Dec 3 | **Make the labels:** model time left and tool calls left, at every step. | Time left at step 1 equals the simulator's total model time |
-| Dec 4 | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
-| Dec 5 | **Score them:** mean absolute error, RMSLE, and Kendall's tau-b among ready tasks. Average within a task first. | One table, by step and by data type |
-| Dec 5-6 | **Add three schedulers:** ours, predict once, and predict once then count down. Add perfect information without interrupting. | Small hand-checked tests pass |
-| Dec 6-7 | **Run everything:** all at once, and 80%, 90%, and 95% busy; 20 or more trials. Include prediction time. | Results with paired 95% ranges |
+| Done | **Make the labels:** model time left and tool calls left, at every step. | Time left at step 1 equals the simulator's total model time |
+| Done; retrain on the new sample | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
+| Part done: by step and by data type are left | **Score them:** mean absolute error, RMSLE, and Kendall's tau-b among ready tasks. Average within a task first. | One table, by step and by data type |
+| Part done: plain predict once is left | **Add three schedulers:** ours, predict once, and predict once then count down. Add perfect information without interrupting. | Small hand-checked tests pass |
+| Dec 6-7, again on the new sample | **Run everything:** all at once, and 80%, 90%, and 95% busy; 20 or more trials. Include prediction time. | Results with paired 95% ranges |
 | Dec 8 | **Finish the poster.** | Poster is ready |
 
 Pick test tasks at random, in the dataset's real mix (71% tool calling, 28%
@@ -90,22 +93,22 @@ of its rule and say so.
 
 ## What we know so far
 
-These are simulated, using the first 1,500 rows of each file. The first two
-results come from checks whose code is not in this repo.
+These are simulated, from 2,769 test tasks and 20 trials. Full tables are in the
+README.
 
-- **The goal should be the no-interrupt number.** The milestone report says a
-  perfect predictor would reach the perfect-information result, but that version
-  can interrupt a running step for free. Time saved against FCFS (5 trials):
-
-  | Load | Can interrupt | Cannot interrupt (our rule) |
-  | --- | --- | --- |
-  | All at once | 52% | 52% |
-  | 95% busy | 33% | 28% |
-
+- **Guessing every step beats guessing once:** -79.5 ± 14.9 s (-6.2%) all at
+  once, and -3.7 ± 1.7 s (-3.6%) at 95% busy. At 80% busy it is
+  about 0.3%.
+- **Perfect SSJF is close to us when busy:** ours is 1.8% faster at 95% busy, tied
+  at 90%, and 13.3% faster all at once.
+- **Prediction time is tiny for trees** (0.055 ms). BERT still has to be measured.
+- **The milestone report needs two fixes.** Perfect information could interrupt for
+  free, and SSJF kept its slot when a task's next step was ready at once. With both
+  fixed, perfect information saves 52% all at once and 29% at 95% busy (it was 33%),
+  on the first 1,500 rows of each file.
 - **Guessed speeds did not change the order.** We tried four model speeds and two
-  tool delays, all at once and at 95% busy (20 trials each). The order was always
-  perfect information, perfect SSJF, Agentix-style, FCFS. The last two were too
-  close to call in 3 of 16 tests.
+  tool delays (20 trials each), before these fixes and without our predictor. That
+  code is not in this repo, so rerun it before using it.
 - **Light load will not show a benefit.** At 50% busy, perfect information saves
   under 1%.
 
