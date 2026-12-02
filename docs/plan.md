@@ -48,7 +48,7 @@ the dataset has saved tool answers, not working tools.
 | Date | Work | Done when |
 | --- | --- | --- |
 | Done | **Merge PR #1 and PR #2.** | On `main` |
-| Dec 3 | **Merge the fair-comparison branch.** | It is on `main` |
+| Dec 3 | **Push, review, and merge the fair-comparison branch.** | It is on `main` |
 | Dec 2-3 | **Get a random sample:** all 5,968 search tasks, plus 20,000 from each other file. | About 4,200 complete test tasks (estimate) |
 | Done | **Make the labels:** model time left and tool calls left, at every step. | Time left at step 1 equals the simulator's total model time |
 | Done; retrain on the new sample | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
@@ -99,6 +99,10 @@ README.
 - **Guessing every step beats guessing once:** -79.5 ± 14.9 s (-6.2%) all at
   once, and -3.7 ± 1.7 s (-3.6%) at 95% busy. At 80% busy it is
   about 0.3%.
+- **Ours beats Agentix-style:** -618.0 ± 10.0 s (-33.9%) all at once, and -21.3 ± 8.0 s (-17.4%) at 95%
+  busy.
+- **The slowest tasks are less clear:** at 95% busy, our p95 time is 348 s. That
+  beats Agentix-style (609 s) but not perfect SSJF (335 s).
 - **Perfect SSJF is close to us when busy:** ours is 1.8% faster at 95% busy, tied
   at 90%, and 13.3% faster all at once.
 - **Prediction time is tiny for trees** (0.055 ms). BERT still has to be measured.

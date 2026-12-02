@@ -106,7 +106,7 @@ python scripts/train_predictors.py data/processed/slice-30k-v2 data/predictions/
 python scripts/simulate.py data/processed/slice-30k-v2 --split test \
     --predictions gbt=data/predictions/slice-30k-v2/gbt.parquet \
                   text=data/predictions/slice-30k-v2/gbt-text.parquet \
-    --loads batch 0.8 0.9 0.95 --trials 20 --versus fcfs static:gbt ssjf
+    --loads batch 0.8 0.9 0.95 --trials 20 --versus fcfs plas static:gbt ssjf
 ```
 
 Results on a larger slice (the first 12,000 rows of each Nemotron file, 29,968
@@ -126,13 +126,14 @@ trees + text. Mean response time in seconds on the test programs (20 trials of
 Trees that predict every step, compared directly on the same trials (negative is
 faster; ranges are 95%):
 
-| Load | Against predicting once | Against SSJF, perfect length | Against SSJF, if ours may interrupt |
-| --- | --- | --- | --- |
-| batch | -79.5 ± 14.9 s (-6.2%) | -184.2 ± 11.4 s (-13.3%) | -187.1 ± 11.4 s (-13.5%) |
-| 0.8 | -0.2 ± 0.2 s (-0.3%) | -0.5 ± 0.3 s (-0.7%) | -2.2 ± 0.5 s (-2.8%) |
-| 0.9 | -1.3 ± 0.9 s (-1.4%) | +0.1 ± 2.6 s (+0.2%) | -3.3 ± 2.3 s (-3.8%) |
-| 0.95 | -3.7 ± 1.7 s (-3.6%) | -1.8 ± 1.2 s (-1.8%) | -7.7 ± 1.3 s (-7.5%) |
+| Load | Against Agentix-style | Against predicting once | Against SSJF, perfect length | Against SSJF, if ours may interrupt |
+| --- | --- | --- | --- | --- |
+| batch | -618.0 ± 10.0 s (-33.9%) | -79.5 ± 14.9 s (-6.2%) | -184.2 ± 11.4 s (-13.3%) | -187.1 ± 11.4 s (-13.5%) |
+| 0.8 | -2.6 ± 1.0 s (-3.3%) | -0.2 ± 0.2 s (-0.3%) | -0.5 ± 0.3 s (-0.7%) | -2.2 ± 0.5 s (-2.8%) |
+| 0.9 | -7.9 ± 3.3 s (-8.3%) | -1.3 ± 0.9 s (-1.4%) | +0.1 ± 2.6 s (+0.2%) | -3.3 ± 2.3 s (-3.8%) |
+| 0.95 | -21.3 ± 8.0 s (-17.4%) | -3.7 ± 1.7 s (-3.6%) | -1.8 ± 1.2 s (-1.8%) | -7.7 ± 1.3 s (-7.5%) |
 
+- **Ours beats Agentix-style** at every load tested.
 - **Every step beats once** at loads batch, 0.9, and 0.95. At 0.8 the gain is
   about 0.3%.
 - **Against perfect-length SSJF** the trees win in batch, are ahead by about 2% at
@@ -143,6 +144,21 @@ faster; ranges are 95%):
   (`--predict-latency gbt=0.1`), predicting every step would be slower than
   predicting once at load 0.8, and still faster at 0.95.
 
+- **Any prediction time has a small cost.** When a user follows up at once, the
+  program loses its free slot while it waits for a guess. Even 1 microsecond has
+  this effect, so it comes from the slot rule more than from the predictor.
+
+The slowest tasks are less clear. This is the p95 response time in seconds (95%
+of programs finish at least this fast). Ours is better than Agentix-style at
+every load, but worse than perfect-length SSJF:
+
+| Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Perfect information |
+| --- | --- | --- | --- | --- | --- | --- |
+| batch | 3545.5 | 3450.4 | 3164.3 | 3259.1 | 3205.8 | 2967.1 |
+| 0.8 | 242.7 | 273.9 | 235.6 | 241.4 | 242.2 | 238.8 |
+| 0.9 | 319.8 | 380.8 | 268.9 | 303.3 | 289.9 | 268.1 |
+| 0.95 | 398.9 | 609.3 | 335.0 | 370.9 | 348.4 | 317.9 |
+
 Limits: these are simulation estimates with assumed token speeds, and the
 remaining-time label is built from those speeds. The slice is not a random
 sample. Trials reuse the same 2,769 test programs, so the ranges may be too
@@ -151,7 +167,7 @@ the gain depends on the mix of subsets. SSJF is charged no prediction time.
 
 ## Next steps
 
-- Report p95 response time and p95 slowdown for the predictors.
+- Report p95 slowdown for the predictors.
 - Break down prediction error per step and on held-out domains.
 - Add plain "predict once" (no countdown).
 - Train the BERT predictor from the proposal.
