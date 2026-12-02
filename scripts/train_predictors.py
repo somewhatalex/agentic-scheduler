@@ -20,23 +20,40 @@ Predictors, both fitted on log(1+y) using the train split only:
              by truncated SVD. Both are fitted on train requests only.
              --text-components 0 skips it.
 
+The time one prediction takes is measured on one row at a time from the test
+split: the median of up to 200, on one CPU thread for the trees. For gbt-text
+it includes TF-IDF and SVD. Building the progress features is not timed.
+
 The output directory gets metrics.json and, per predictor, a Parquet file of
 remaining-service predictions for every call, which simulate.py reads with
---predictions NAME=FILE. Only test-split predictions are out of sample.
+--predictions NAME=FILE, each with its measured time. Only test-split predictions are out of sample.
 """
 
 import argparse
 import json
+import statistics
 import sys
+import time
 from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from simulate import call_service_s, load_programs  # noqa: E402
+from simulate import call_service_s, load_programs, write_predictions  # noqa: E402
 
 TARGETS = ("remaining_service_s", "remaining_tool_calls")
+
+
+def median_call_s(predict, inputs):
+    """Median seconds `predict` takes on one input, after one untimed warm-up call."""
+    predict(inputs[0])
+    times = []
+    for item in inputs:
+        start = time.perf_counter()
+        predict(item)
+        times.append(time.perf_counter() - start)
+    return statistics.median(times)
 
 
 def load_examples(processed, prefill_tps, decode_tps):
@@ -84,7 +101,10 @@ def load_examples(processed, prefill_tps, decode_tps):
 
 
 def text_features(processed, data, train, components, seed):
-    """TF-IDF + SVD of each example's current user request, fitted on train requests."""
+    """TF-IDF + SVD of each example's current user request, fitted on train requests.
+
+    Returns the reduced rows, each example's request text, and a function that
+    turns one request text into its reduced row."""
     import pyarrow.compute as pc
     import pyarrow.parquet as pq
     from sklearn.decomposition import TruncatedSVD
@@ -104,7 +124,9 @@ def text_features(processed, data, train, components, seed):
     svd.fit(vectorizer.fit_transform([text[key] for key in requests if key in in_train]))
     reduced = svd.transform(vectorizer.transform([text[key] for key in requests]))
     row_of = {key: i for i, key in enumerate(requests)}
-    return reduced[[row_of[key] for key in data["request"]]]
+    return (reduced[[row_of[key] for key in data["request"]]],
+            [text[key] for key in data["request"]],
+            lambda request: svd.transform(vectorizer.transform([request])))
 
 
 def fit_step_mean(data, target, train):
@@ -115,10 +137,14 @@ def fit_step_mean(data, target, train):
         sums[step] += value
         counts[step] += 1
     fallback = logs[train].mean()  # steps never seen in training
-    return np.expm1([sums[s] / counts[s] if counts[s] else fallback for s in steps])
+    means = {s: np.expm1(sums[s] / counts[s]) for s in sums}
+    fallback = np.expm1(fallback)
+    return (np.array([means.get(s, fallback) for s in steps]),
+            lambda row: means.get(data["X"][row][data["features"].index("program_step_index")],
+                                  fallback))
 
 
-def fit_gbt(data, target, train, validation, seed, extra=None):
+def fit_gbt(data, target, train, validation, seed, extra=None, embed=None):
     import lightgbm as lgb
 
     logs = np.log1p(data[target])
@@ -136,7 +162,15 @@ def fit_gbt(data, target, train, validation, seed, extra=None):
               categorical_feature=categorical,
               callbacks=[lgb.early_stopping(100, verbose=False)])
     importance = dict(zip(names, (int(v) for v in model.feature_importances_)))
-    return np.clip(np.expm1(model.predict(X)), 0.0, None), model.best_iteration_, importance
+
+    def predict_one(row):
+        features = data["X"][row:row + 1]
+        if embed is not None:
+            features = np.hstack([features, embed(row)])
+        return max(np.expm1(model.booster_.predict(features, num_threads=1)[0]), 0.0)
+
+    return (np.clip(np.expm1(model.predict(X)), 0.0, None), model.best_iteration_, importance,
+            predict_one)
 
 
 def evaluate(truth, predicted, programs):
@@ -168,26 +202,28 @@ def main():
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
 
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
     features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps)
     data["features"] = features
     train, validation, test = (data["split"] == s for s in ("train", "validation", "test"))
-    text = (text_features(args.processed, data, train, args.text_components, args.seed)
-            if args.text_components else None)
+    text = None
+    if args.text_components:
+        text, requests, embed_text = text_features(
+            args.processed, data, train, args.text_components, args.seed)
+    timed_rows = np.random.default_rng(args.seed).permutation(np.flatnonzero(test))[:200].tolist()
     report = {"settings": vars(args), "features": features,
               "examples": {s: int((data["split"] == s).sum()) for s in ("train", "validation", "test")},
-              "test_programs": int(len(set(data["program"][test]))), "metrics": {}}
+              "test_programs": int(len(set(data["program"][test]))), "metrics": {}, "predict_s": {}}
     print(f"examples: {report['examples']}; test programs: {report['test_programs']}\n")
     print(f"{'target':>21} {'predictor':>10} {'MAE':>8} {'RMSLE':>7} {'Kendall tau':>12}")
     for target in TARGETS:
-        predictions = {"step-mean": fit_step_mean(data, target, train)}
-        predictions["gbt"], trees, importance = fit_gbt(data, target, train, validation, args.seed)
+        predictions, predict_one = {}, {}
+        predictions["step-mean"], predict_one["step-mean"] = fit_step_mean(data, target, train)
+        predictions["gbt"], trees, importance, predict_one["gbt"] = fit_gbt(data, target, train, validation, args.seed)
         report[f"gbt_{target}"] = {"trees": trees, "split_counts": importance}
         if text is not None:
-            predictions["gbt-text"], trees, importance = fit_gbt(
-                data, target, train, validation, args.seed, extra=text)
+            predictions["gbt-text"], trees, importance, predict_one["gbt-text"] = fit_gbt(
+                data, target, train, validation, args.seed, extra=text,
+                embed=lambda row: embed_text(requests[row]))
             report[f"gbt-text_{target}"] = {"trees": trees, "split_counts": importance}
         for name, predicted in predictions.items():
             metrics = evaluate(data[target][test], predicted[test], data["program"][test])
@@ -195,11 +231,14 @@ def main():
             print(f"{target:>21} {name:>10} {metrics['mae']:>8.2f} {metrics['rmsle']:>7.3f} "
                   f"{metrics['kendall_tau_b']:>12.3f}")
             if target == "remaining_service_s":
-                pq.write_table(pa.table({
+                report["predict_s"][name] = median_call_s(predict_one[name], timed_rows)
+                write_predictions(output / f"{name}.parquet", {
                     "call_id": data["call_id"], "split": data["split"],
                     "remaining_service_s": data[target],
-                    "pred_remaining_service_s": predicted}), output / f"{name}.parquet")
+                    "pred_remaining_service_s": predicted}, report["predict_s"][name])
     (output / "metrics.json").write_text(json.dumps(report, indent=2))
+    print("\nmedian time for one prediction: " + ", ".join(
+        f"{name} {seconds * 1000:.3f} ms" for name, seconds in report["predict_s"].items()))
     print(f"\nwrote {output}/ (MAE in seconds or tool calls; test split, averaged per program)")
 
 

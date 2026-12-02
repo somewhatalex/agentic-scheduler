@@ -41,6 +41,8 @@ Policies:
 * static:NAME  The same predictor used once: only the prediction made before
           the program's first call, counting down with attained service.
           Neither interrupts a running call unless --preempt is given.
+          Both wait for the predictor (see --predict-latency): step before every
+          call, static before the first. Waiting for it holds no slot.
 * oracle  Shortest remaining program service with perfect information, under
           the same slot rule as step:NAME. A reference, not a global optimum.
 """
@@ -67,7 +69,7 @@ def plas_thresholds(base_s, ratio, levels):
     return [base_s * ratio ** i for i in range(levels - 1)]
 
 
-def simulate(programs, policy, slots, thresholds=(), *, preempt=False):
+def simulate(programs, policy, slots, thresholds=(), *, preempt=False, predict_s=None):
     """Run one policy and return each program's finish time.
 
     `programs` is a list of dicts with `arrival` (seconds) and `calls`, a list
@@ -81,10 +83,15 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False):
     A running call is never interrupted by `step:NAME`, `static:NAME` or
     `oracle` unless `preempt` is true. `plas` always interrupts, as its rule
     requires; `fcfs` and the SSJF policies never do.
+
+    `predict_s` maps a predictor name to the seconds one prediction takes. It
+    delays a call from joining the queue and holds no slot: before every call
+    for `step:NAME`, before the first call only for `static:NAME`.
     """
     mode, _, predictor = policy.partition(":")
     if policy not in POLICIES and not (mode in ("step", "static") and predictor):
         raise ValueError(f"unknown policy: {policy}")
+    predict_cost = (predict_s or {}).get(predictor, 0.0)
     count = len(programs)
     index = [0] * count          # current call
     remaining = [0.0] * count    # service left in the current call
@@ -96,7 +103,7 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False):
     for pid, program in enumerate(programs):
         if not program["calls"]:
             raise ValueError("a program needs at least one call")
-        heapq.heappush(pending, (program["arrival"] + program["calls"][0][0], pid))
+        heapq.heappush(pending, (program["arrival"] + program["calls"][0][0] + predict_cost, pid))
     active, running, now = set(), [], 0.0
     holding = set()              # programs holding a slot, for non-preemptive policies
 
@@ -142,7 +149,8 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False):
             if index[pid] == len(calls):
                 finish[pid] = now
             else:
-                heapq.heappush(pending, (now + calls[index[pid]][0], pid))
+                cost = predict_cost if mode == "step" else 0.0
+                heapq.heappush(pending, (now + calls[index[pid]][0] + cost, pid))
         while pending and pending[0][0] <= now + EPS:
             _, pid = heapq.heappop(pending)
             service = programs[pid]["calls"][index[pid]][1]
@@ -235,13 +243,45 @@ def call_service_s(call, prefill_tps, decode_tps):
     return call["context_tokens"] / prefill_tps + call["output_tokens"] / decode_tps
 
 
+def write_predictions(path, columns, predict_s):
+    """Write a predictions table that records the seconds one prediction took."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pq.write_table(pa.table(columns).replace_schema_metadata({"predict_s": repr(predict_s)}), path)
+
+
 def read_predictions(path):
-    """Read {call_id: predicted remaining program service in seconds}."""
+    """Read ({call_id: predicted remaining program service in seconds}, seconds
+    one prediction took or None if the file does not record it)."""
     import pyarrow.parquet as pq
 
     table = pq.read_table(path, columns=["call_id", "pred_remaining_service_s"])
-    return dict(zip(table["call_id"].to_pylist(),
-                    table["pred_remaining_service_s"].to_pylist()))
+    measured = (table.schema.metadata or {}).get(b"predict_s")
+    return (dict(zip(table["call_id"].to_pylist(),
+                     table["pred_remaining_service_s"].to_pylist())),
+            None if measured is None else float(measured))
+
+
+def resolve_predict_s(measured, overrides):
+    """Apply NAME=SECONDS overrides to the measured seconds per prediction."""
+    resolved = dict(measured)
+    for item in overrides:
+        name, _, text = item.partition("=")
+        if name not in resolved:
+            raise SystemExit(f"--predict-latency {item}: no predictions named {name!r}")
+        try:
+            seconds = float(text)
+        except ValueError:
+            seconds = math.nan
+        if not (math.isfinite(seconds) and seconds >= 0):
+            raise SystemExit(f"--predict-latency {item}: needs a number of seconds, 0 or more")
+        resolved[name] = seconds
+    for name, seconds in resolved.items():
+        if seconds is None:
+            raise SystemExit(f"predictions {name!r} record no prediction time; rerun "
+                             f"train_predictors.py or pass --predict-latency {name}=SECONDS")
+    return resolved
 
 
 def percentile(values, q):
@@ -275,7 +315,7 @@ def run_experiment(pool, args):
             alone = [sum(c[0] + c[1] for c in p["calls"]) for p in programs]
             for policy in args.policies:
                 finish = simulate(programs, policy, args.slots, thresholds,
-                                  preempt=args.preempt)
+                                  preempt=args.preempt, predict_s=args.predict_s)
                 response = [f - p["arrival"] for f, p in zip(finish, programs)]
                 per_trial[policy].append({
                     "mean_response_s": statistics.fmean(response),
@@ -303,6 +343,9 @@ def main():
     parser.add_argument("--predictions", nargs="+", default=[], metavar="NAME=FILE",
                         help="predictions written by train_predictors.py; adds the "
                              "step:NAME and static:NAME policies. Use with --split test.")
+    parser.add_argument("--predict-latency", nargs="+", default=[], metavar="NAME=SECONDS",
+                        help="seconds one prediction takes, replacing the time measured "
+                             "by train_predictors.py")
     parser.add_argument("--loads", nargs="+", default=["batch", "0.5", "0.8", "0.95"],
                         help="'batch' (all arrive at 0) or an offered LLM load in (0, 1)")
     parser.add_argument("--programs", type=int, default=500, help="programs per trial")
@@ -329,11 +372,12 @@ def main():
     if args.output and Path(args.output).exists():
         raise SystemExit(f"{args.output} already exists")
 
-    predictions = {}
+    predictions, measured = {}, {}
     for item in args.predictions:
         name, _, path = item.partition("=")
-        predictions[name] = read_predictions(path)
+        predictions[name], measured[name] = read_predictions(path)
         args.policies += [f"step:{name}", f"static:{name}"]
+    args.predict_s = resolve_predict_s(measured, args.predict_latency)
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)
     if not pool:
         raise SystemExit("no complete programs matched")

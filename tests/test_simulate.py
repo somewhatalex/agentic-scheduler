@@ -1,10 +1,12 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from simulate import plas_thresholds, simulate  # noqa: E402
+from simulate import (plas_thresholds, read_predictions, resolve_predict_s,  # noqa: E402
+                      simulate, write_predictions)
 
 
 def program(arrival, *calls):
@@ -101,6 +103,43 @@ class Simulate(unittest.TestCase):
             with self.subTest(policy):
                 self.assertEqual(simulate([a, b], policy, 1), [5.0, 6.0])
                 self.assertEqual(simulate([a, b], policy, 1, preempt=True), [6.0, 2.0])
+
+    def test_prediction_time_is_charged_every_step_or_once(self):
+        programs = [program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}), (2.0, 1.0, 0, 0, {"m": 1.0}))]
+        cost = {"m": 0.5}
+        self.assertAlmostEqual(simulate(programs, "fcfs", 1, predict_s=cost)[0], 4.0)
+        self.assertAlmostEqual(simulate(programs, "static:m", 1, predict_s=cost)[0], 4.5)
+        self.assertAlmostEqual(simulate(programs, "step:m", 1, predict_s=cost)[0], 5.0)
+
+    def test_prediction_time_does_not_hold_a_slot(self):
+        # Both predictions finish at 0.5, so the one slot is busy from 0.5 to 2.5.
+        a = program(0.0, (0.0, 1.0, 0, 0, {"m": 1.0}))
+        b = program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}))
+        self.assertEqual(simulate([a, b], "step:m", 1, predict_s={"m": 0.5}), [1.5, 2.5])
+
+    def test_predictions_file_keeps_its_prediction_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "m.parquet"
+            write_predictions(path, {"call_id": ["c"], "pred_remaining_service_s": [3.0]}, 0.25)
+            self.assertEqual(read_predictions(path), ({"c": 3.0}, 0.25))
+
+    def test_predictions_file_without_a_time_reports_none(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "old.parquet"
+            pq.write_table(pa.table({"call_id": ["c"], "pred_remaining_service_s": [3.0]}), path)
+            self.assertEqual(read_predictions(path), ({"c": 3.0}, None))
+
+    def test_prediction_time_must_be_known_and_valid(self):
+        self.assertEqual(resolve_predict_s({"m": 0.2}, []), {"m": 0.2})
+        self.assertEqual(resolve_predict_s({"m": None}, ["m=0.1"]), {"m": 0.1})
+        for measured, overrides in [({"m": None}, []), ({"m": 0.2}, ["x=1"]),
+                                    ({"m": 0.2}, ["m=-1"]), ({"m": 0.2}, ["m=abc"]),
+                                    ({"m": 0.2}, ["m=nan"])]:
+            with self.subTest(overrides), self.assertRaises(SystemExit):
+                resolve_predict_s(measured, overrides)
 
     def test_unknown_policy_is_rejected(self):
         with self.assertRaises(ValueError):
