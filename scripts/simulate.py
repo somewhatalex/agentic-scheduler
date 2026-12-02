@@ -298,6 +298,16 @@ def mean_ci(values):
     return mean, t * statistics.stdev(values) / math.sqrt(len(values))
 
 
+def check_versus(versus, policies):
+    """Return the policies to compare with: by default FCFS, if it is being run."""
+    if versus is None:
+        return ["fcfs"] if "fcfs" in policies else []
+    for policy in versus:
+        if policy not in policies:
+            raise SystemExit(f"--versus {policy}: that policy is not being run")
+    return versus
+
+
 def run_experiment(pool, args):
     thresholds = plas_thresholds(args.plas_base_s, args.plas_ratio, args.plas_levels)
     results = []
@@ -326,10 +336,13 @@ def run_experiment(pool, args):
             row = {"load": load, "policy": policy, "trials": args.trials}
             for metric in ("mean_response_s", "p95_response_s", "p95_slowdown"):
                 row[metric] = statistics.fmean(t[metric] for t in per_trial[policy])
-            if policy != "fcfs" and "fcfs" in per_trial:
-                diffs = [t["mean_response_s"] - b["mean_response_s"]
-                         for t, b in zip(per_trial[policy], per_trial["fcfs"])]
-                row["mean_response_vs_fcfs_s"], row["vs_fcfs_ci95_s"] = mean_ci(diffs)
+            row["versus"] = {}
+            for other in args.versus:
+                if other != policy:
+                    diffs = [t["mean_response_s"] - b["mean_response_s"]
+                             for t, b in zip(per_trial[policy], per_trial[other])]
+                    mean, ci = mean_ci(diffs)
+                    row["versus"][other] = {"mean_s": mean, "ci95_s": ci}
             results.append(row)
     return results
 
@@ -360,6 +373,9 @@ def main():
     parser.add_argument("--user-think-s", type=float, default=0.0)
     parser.add_argument("--ssjf-noise-sigma", type=float, default=1.0,
                         help="sigma of the lognormal error on ssjf-noisy predictions")
+    parser.add_argument("--versus", nargs="+", metavar="POLICY",
+                        help="report each policy's paired difference in mean response "
+                             "time from these policies (default: fcfs)")
     parser.add_argument("--preempt", action="store_true",
                         help="let step:NAME, static:NAME and oracle interrupt a running "
                              "call for free; by default they wait for a free slot")
@@ -377,6 +393,7 @@ def main():
         name, _, path = item.partition("=")
         predictions[name], measured[name] = read_predictions(path)
         args.policies += [f"step:{name}", f"static:{name}"]
+    args.versus = check_versus(args.versus, args.policies)
     args.predict_s = resolve_predict_s(measured, args.predict_latency)
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)
     if not pool:
@@ -393,15 +410,20 @@ def main():
           f"{min(args.programs, len(pool))} per trial, {args.trials} trials, {args.slots} slots")
     print("Simulation estimates under assumed timing; see --help.\n")
     print(f"{'load':>6} {'policy':>16} {'mean resp s':>12} {'p95 resp s':>11} "
-          f"{'p95 slowdown':>13} {'vs fcfs s (95% CI)':>22}")
+          f"{'p95 slowdown':>13}"
+          + "".join(f" {'vs ' + other + ' s (95% CI)':>28}" for other in args.versus))
     for row in results:
         versus = ""
-        if "mean_response_vs_fcfs_s" in row:
-            versus = f"{row['mean_response_vs_fcfs_s']:+.1f}"
-            if row["vs_fcfs_ci95_s"] is not None:
-                versus += f" ± {row['vs_fcfs_ci95_s']:.1f}"
+        for other in args.versus:
+            cell = ""
+            if other in row["versus"]:
+                difference = row["versus"][other]
+                cell = f"{difference['mean_s']:+.1f}"
+                if difference["ci95_s"] is not None:
+                    cell += f" ± {difference['ci95_s']:.1f}"
+            versus += f" {cell:>28}"
         print(f"{row['load']:>6} {row['policy']:>16} {row['mean_response_s']:>12.1f} "
-              f"{row['p95_response_s']:>11.1f} {row['p95_slowdown']:>13.1f} {versus:>22}")
+              f"{row['p95_response_s']:>11.1f} {row['p95_slowdown']:>13.1f}{versus}")
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output).write_text(json.dumps(

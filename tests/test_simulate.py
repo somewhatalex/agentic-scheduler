@@ -1,12 +1,13 @@
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from simulate import (plas_thresholds, read_predictions, resolve_predict_s,  # noqa: E402
-                      simulate, write_predictions)
+from simulate import (check_versus, plas_thresholds, read_predictions,  # noqa: E402
+                      resolve_predict_s, run_experiment, simulate, write_predictions)
 
 
 def program(arrival, *calls):
@@ -140,6 +141,30 @@ class Simulate(unittest.TestCase):
                                     ({"m": 0.2}, ["m=nan"])]:
             with self.subTest(overrides), self.assertRaises(SystemExit):
                 resolve_predict_s(measured, overrides)
+
+    def test_results_compare_each_policy_with_every_named_policy(self):
+        pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3)]
+        args = Namespace(loads=["batch"], policies=["fcfs", "ssjf", "oracle"], trials=2,
+                         programs=4, slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0,
+                         plas_levels=8, preempt=False, predict_s={}, versus=["fcfs", "ssjf"])
+        rows = {row["policy"]: row for row in run_experiment(pool, args)}
+        self.assertEqual({p: set(row["versus"]) for p, row in rows.items()},
+                         {"fcfs": {"ssjf"}, "ssjf": {"fcfs"}, "oracle": {"fcfs", "ssjf"}})
+        for policy, row in rows.items():
+            for other, difference in row["versus"].items():
+                self.assertAlmostEqual(
+                    difference["mean_s"],
+                    row["mean_response_s"] - rows[other]["mean_response_s"])
+                self.assertIsNotNone(difference["ci95_s"])
+
+    def test_versus_must_be_a_policy_being_run(self):
+        self.assertEqual(check_versus(["ssjf"], ["fcfs", "ssjf"]), ["ssjf"])
+        with self.assertRaises(SystemExit):
+            check_versus(["static:m"], ["fcfs"])
+
+    def test_versus_defaults_to_fcfs_only_if_it_is_being_run(self):
+        self.assertEqual(check_versus(None, ["fcfs", "ssjf"]), ["fcfs"])
+        self.assertEqual(check_versus(None, ["ssjf"]), [])
 
     def test_unknown_policy_is_rejected(self):
         with self.assertRaises(ValueError):
