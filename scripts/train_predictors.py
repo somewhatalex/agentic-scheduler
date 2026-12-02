@@ -15,6 +15,10 @@ Predictors, both fitted on log(1+y) using the train split only:
 * step-mean  The mean target at each program step index.
 * gbt        Gradient-boosted trees (LightGBM, Huber loss), early-stopped on
              the validation split.
+* gbt-text   The same trees with the current user request added: TF-IDF of
+             its words and word pairs, reduced to --text-components numbers
+             by truncated SVD. Both are fitted on train requests only.
+             --text-components 0 skips it.
 
 The output directory gets metrics.json and, per predictor, a Parquet file of
 remaining-service predictions for every call, which simulate.py reads with
@@ -49,13 +53,15 @@ def load_examples(processed, prefill_tps, decode_tps):
             left += call_service_s(call, prefill_tps, decode_tps)
             remaining[call["call_id"]] = left
     table = pq.read_table(processed / "examples.parquet", columns=[
-        "call_id", "trajectory_id", "split", "y_program_remaining_tool_calls", *features])
+        "call_id", "trajectory_id", "split", "request_message_index",
+        "y_program_remaining_tool_calls", *features])
     rows = [row for row in table.to_pylist() if row["call_id"] in remaining]
     if len(rows) != len(remaining):
         raise SystemExit(f"{len(remaining) - len(rows)} calls of complete programs have no example")
     data = {
         "call_id": [row["call_id"] for row in rows],
         "program": np.array([row["trajectory_id"] for row in rows]),
+        "request": [(row["trajectory_id"], row["request_message_index"]) for row in rows],
         "split": np.array([row["split"] for row in rows]),
         "remaining_service_s": np.array([remaining[row["call_id"]] for row in rows]),
         "remaining_tool_calls": np.array(
@@ -77,6 +83,30 @@ def load_examples(processed, prefill_tps, decode_tps):
     return features, data
 
 
+def text_features(processed, data, train, components, seed):
+    """TF-IDF + SVD of each example's current user request, fitted on train requests."""
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    from sklearn.decomposition import TruncatedSVD
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    events = pq.read_table(Path(processed) / "events.parquet",
+                           columns=["trajectory_id", "message_index", "role", "content"])
+    events = events.filter(pc.equal(events["role"], "user")).to_pylist()
+    wanted = set(data["request"])
+    text = {(e["trajectory_id"], e["message_index"]): e["content"] or "" for e in events
+            if (e["trajectory_id"], e["message_index"]) in wanted}
+    requests = sorted(wanted)
+    in_train = {key for key, keep in zip(data["request"], train) if keep}
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=5, max_features=50000,
+                                 sublinear_tf=True)
+    svd = TruncatedSVD(n_components=components, random_state=seed)
+    svd.fit(vectorizer.fit_transform([text[key] for key in requests if key in in_train]))
+    reduced = svd.transform(vectorizer.transform([text[key] for key in requests]))
+    row_of = {key: i for i, key in enumerate(requests)}
+    return reduced[[row_of[key] for key in data["request"]]]
+
+
 def fit_step_mean(data, target, train):
     steps = data["X"][:, data["features"].index("program_step_index")]
     logs = np.log1p(data[target])
@@ -88,21 +118,25 @@ def fit_step_mean(data, target, train):
     return np.expm1([sums[s] / counts[s] if counts[s] else fallback for s in steps])
 
 
-def fit_gbt(data, target, train, validation, seed):
+def fit_gbt(data, target, train, validation, seed, extra=None):
     import lightgbm as lgb
 
     logs = np.log1p(data[target])
     categorical = [data["features"].index("last_tool_name")]
+    names = list(data["features"])
+    X = data["X"]
+    if extra is not None:
+        X = np.hstack([X, extra])
+        names += [f"text_{i}" for i in range(extra.shape[1])]
     model = lgb.LGBMRegressor(
         objective="huber", n_estimators=3000, learning_rate=0.05, num_leaves=63,
         min_child_samples=50, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
         random_state=seed, verbose=-1)
-    model.fit(data["X"][train], logs[train],
-              eval_X=data["X"][validation], eval_y=logs[validation],
+    model.fit(X[train], logs[train], eval_X=X[validation], eval_y=logs[validation],
               categorical_feature=categorical,
               callbacks=[lgb.early_stopping(100, verbose=False)])
-    importance = dict(zip(data["features"], (int(v) for v in model.feature_importances_)))
-    return np.clip(np.expm1(model.predict(data["X"])), 0.0, None), model.best_iteration_, importance
+    importance = dict(zip(names, (int(v) for v in model.feature_importances_)))
+    return np.clip(np.expm1(model.predict(X)), 0.0, None), model.best_iteration_, importance
 
 
 def evaluate(truth, predicted, programs):
@@ -127,6 +161,8 @@ def main():
     parser.add_argument("output", help="new directory for predictions and metrics")
     parser.add_argument("--prefill-tps", type=float, default=5000.0)
     parser.add_argument("--decode-tps", type=float, default=50.0)
+    parser.add_argument("--text-components", type=int, default=64,
+                        help="SVD size for the request text in gbt-text; 0 skips it")
     parser.add_argument("--seed", type=int, default=585)
     args = parser.parse_args()
     output = Path(args.output)
@@ -138,6 +174,8 @@ def main():
     features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps)
     data["features"] = features
     train, validation, test = (data["split"] == s for s in ("train", "validation", "test"))
+    text = (text_features(args.processed, data, train, args.text_components, args.seed)
+            if args.text_components else None)
     report = {"settings": vars(args), "features": features,
               "examples": {s: int((data["split"] == s).sum()) for s in ("train", "validation", "test")},
               "test_programs": int(len(set(data["program"][test]))), "metrics": {}}
@@ -147,6 +185,10 @@ def main():
         predictions = {"step-mean": fit_step_mean(data, target, train)}
         predictions["gbt"], trees, importance = fit_gbt(data, target, train, validation, args.seed)
         report[f"gbt_{target}"] = {"trees": trees, "split_counts": importance}
+        if text is not None:
+            predictions["gbt-text"], trees, importance = fit_gbt(
+                data, target, train, validation, args.seed, extra=text)
+            report[f"gbt-text_{target}"] = {"trees": trees, "split_counts": importance}
         for name, predicted in predictions.items():
             metrics = evaluate(data[target][test], predicted[test], data["program"][test])
             report["metrics"][f"{target}/{name}"] = metrics
