@@ -67,6 +67,12 @@ class Simulate(unittest.TestCase):
                     program(8.0, (0.0, 2.0, 50, 50))]
         self.assertEqual(simulate(programs, "ssjf", 1), [10.0, 12.0])
 
+    def test_finished_call_gives_up_its_slot_even_if_the_next_is_ready(self):
+        # A's second call is ready at once, but B is predicted shorter, so B goes next.
+        a = program(0.0, (0.0, 1.0, 10, 10), (0.0, 5.0, 500, 500))
+        b = program(0.5, (0.0, 1.0, 100, 100))
+        self.assertEqual(simulate([a, b], "ssjf", 1), [7.0, 2.0])
+
     def test_step_policy_uses_the_prediction_made_before_each_call(self):
         # A looks long at arrival, but its second call is predicted to be nearly done.
         a = program(0.0, (0.0, 1.0, 0, 0, {"m": 9.0}), (0.0, 1.0, 0, 0, {"m": 1.0}))

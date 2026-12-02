@@ -129,6 +129,7 @@ def simulate(programs, policy, slots, thresholds=()):
             attained[pid] += step
         for pid in [p for p in running if remaining[p] <= EPS]:
             active.discard(pid)
+            holding.discard(pid)  # its next call must compete for a slot again
             index[pid] += 1
             calls = programs[pid]["calls"]
             if index[pid] == len(calls):
