@@ -278,6 +278,9 @@ def resolve_predict_s(measured, overrides):
             raise SystemExit(f"--predict-latency {item}: needs a number of seconds, 0 or more")
         resolved[name] = seconds
     for name, seconds in resolved.items():
+        if seconds is not None and not (math.isfinite(seconds) and seconds >= 0):
+            raise SystemExit(f"predictions {name!r} record an impossible prediction time: "
+                             f"{seconds}")
         if seconds is None:
             raise SystemExit(f"predictions {name!r} record no prediction time; rerun "
                              f"train_predictors.py or pass --predict-latency {name}=SECONDS")
@@ -296,6 +299,29 @@ def mean_ci(values):
     df = len(values) - 1
     t = T95.get(df) or T95[max(k for k in T95 if k <= df)]
     return mean, t * statistics.stdev(values) / math.sqrt(len(values))
+
+
+def parse_predictions(items):
+    """Turn NAME=FILE items into {name: file}."""
+    files = {}
+    for item in items:
+        name, _, path = item.partition("=")
+        if not name or not path:
+            raise SystemExit(f"--predictions {item}: needs NAME=FILE")
+        if name in files:
+            raise SystemExit(f"--predictions {item}: the name {name!r} is used twice")
+        files[name] = path
+    return files
+
+
+def choose_policies(policies, predictors):
+    """Add step:NAME and static:NAME for each predictor and drop repeats, which
+    would pair the wrong trials."""
+    added = [f"{mode}:{name}" for name in predictors for mode in ("step", "static")]
+    for policy in policies:
+        if policy not in POLICIES and policy not in added:
+            raise SystemExit(f"--policies {policy}: unknown policy, or no --predictions for it")
+    return list(dict.fromkeys([*policies, *added]))
 
 
 def check_versus(versus, policies):
@@ -388,11 +414,11 @@ def main():
     if args.output and Path(args.output).exists():
         raise SystemExit(f"{args.output} already exists")
 
+    files = parse_predictions(args.predictions)
+    args.policies = choose_policies(args.policies, files)
     predictions, measured = {}, {}
-    for item in args.predictions:
-        name, _, path = item.partition("=")
+    for name, path in files.items():
         predictions[name], measured[name] = read_predictions(path)
-        args.policies += [f"step:{name}", f"static:{name}"]
     args.versus = check_versus(args.versus, args.policies)
     args.predict_s = resolve_predict_s(measured, args.predict_latency)
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)

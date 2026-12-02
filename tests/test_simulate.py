@@ -1,3 +1,9 @@
+import contextlib
+import io
+import json
+import random
+import statistics
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -6,7 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from simulate import (check_versus, plas_thresholds, read_predictions,  # noqa: E402
+import prepare_data  # noqa: E402
+import simulate as simulate_module  # noqa: E402
+from simulate import (check_versus, choose_policies, load_programs, mean_ci,  # noqa: E402
+                      parse_predictions, plas_thresholds, read_predictions,
                       resolve_predict_s, run_experiment, simulate, write_predictions)
 
 
@@ -138,7 +147,8 @@ class Simulate(unittest.TestCase):
         self.assertEqual(resolve_predict_s({"m": None}, ["m=0.1"]), {"m": 0.1})
         for measured, overrides in [({"m": None}, []), ({"m": 0.2}, ["x=1"]),
                                     ({"m": 0.2}, ["m=-1"]), ({"m": 0.2}, ["m=abc"]),
-                                    ({"m": 0.2}, ["m=nan"])]:
+                                    ({"m": 0.2}, ["m=nan"]), ({"m": float("nan")}, []),
+                                    ({"m": -1.0}, []), ({"m": float("inf")}, [])]:
             with self.subTest(overrides), self.assertRaises(SystemExit):
                 resolve_predict_s(measured, overrides)
 
@@ -165,6 +175,86 @@ class Simulate(unittest.TestCase):
     def test_versus_defaults_to_fcfs_only_if_it_is_being_run(self):
         self.assertEqual(check_versus(None, ["fcfs", "ssjf"]), ["fcfs"])
         self.assertEqual(check_versus(None, ["ssjf"]), [])
+
+    def test_each_policy_runs_once_even_if_listed_twice(self):
+        self.assertEqual(choose_policies(["fcfs", "step:m", "fcfs"], ["m"]),
+                         ["fcfs", "step:m", "static:m"])
+
+    def test_policies_must_exist(self):
+        for policies in (["nope"], ["step:m"], ["step:"], ["once:m"]):
+            with self.subTest(policies), self.assertRaises(SystemExit):
+                choose_policies(policies, [])
+
+    def test_predictions_need_a_unique_name_and_a_file(self):
+        self.assertEqual(parse_predictions(["a=x.parquet", "b=y=z"]), {"a": "x.parquet", "b": "y=z"})
+        for items in (["=x"], ["x"], ["a="], ["a=x", "a=y"]):
+            with self.subTest(items), self.assertRaises(SystemExit):
+                parse_predictions(items)
+
+    def test_comparison_range_pairs_the_same_trials(self):
+        pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3, 7, 2)]
+        args = Namespace(loads=["batch"], policies=["fcfs", "ssjf"], trials=4, programs=3,
+                         slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
+                         preempt=False, predict_s={}, versus=["fcfs"])
+        row = run_experiment(pool, args)[1]
+        differences = []
+        for trial in range(4):
+            chosen = random.Random(f"1:batch:{trial}").sample(pool, 3)
+            means = [statistics.fmean(simulate(chosen, p, 1)) for p in ("ssjf", "fcfs")]
+            differences.append(means[0] - means[1])
+        mean, ci = mean_ci(differences)
+        self.assertAlmostEqual(row["versus"]["fcfs"]["mean_s"], mean)
+        self.assertAlmostEqual(row["versus"]["fcfs"]["ci95_s"], ci)
+
+    def test_experiment_charges_prediction_time(self):
+        pool = [program(0.0, (0.0, 1.0, 0, 0, {"m": 1.0}))]
+        args = Namespace(loads=["batch"], policies=["step:m"], trials=1, programs=1, slots=1,
+                         seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
+                         preempt=False, predict_s={"m": 4.0}, versus=[])
+        self.assertAlmostEqual(run_experiment(pool, args)[0]["mean_response_s"], 5.0)
+
+    def test_experiment_interrupts_only_with_preempt(self):
+        pool = [program(0.0, (0.0, 5.0, 0, 0, {"m": 5.0}), (0.0, 5.0, 0, 0, {"m": 5.0})),
+                program(0.0, (3.0, 1.0, 0, 0, {"m": 1.0}))]
+        means = []
+        for preempt in (False, True):
+            args = Namespace(loads=["batch"], policies=["step:m"], trials=1, programs=2, slots=1,
+                             seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
+                             preempt=preempt, predict_s={}, versus=[])
+            means.append(run_experiment(pool, args)[0]["mean_response_s"])
+        self.assertEqual(means, [8.5, 7.5])  # the short program ends at 6, or at 4
+
+    def test_command_line_charges_the_given_prediction_time(self):
+        scripts = Path(simulate_module.__file__).parent
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            subprocess.run([sys.executable, str(scripts / "make_demo_data.py"),
+                            str(folder / "raw")], check=True, capture_output=True)
+            with contextlib.redirect_stderr(io.StringIO()):
+                prepare_data.run(folder / "raw", folder / "processed")
+            calls = [c["call_id"] for p in load_programs(folder / "processed")[0]
+                     for c in p["calls"]]
+            write_predictions(folder / "m.parquet", {
+                "call_id": calls, "pred_remaining_service_s": [1.0] * len(calls)}, 0.0)
+
+            def run(*extra):
+                output = folder / f"{len(list(folder.iterdir()))}.json"
+                done = subprocess.run(
+                    [sys.executable, str(scripts / "simulate.py"), str(folder / "processed"),
+                     "--predictions", f"m={folder / 'm.parquet'}", "--policies", "fcfs",
+                     "--loads", "batch", "--trials", "2", "--output", str(output), *extra],
+                    capture_output=True, text=True)
+                return done, json.loads(output.read_text()) if output.exists() else None
+
+            def step(result):
+                return next(r["mean_response_s"] for r in result["results"]
+                            if r["policy"] == "step:m")
+
+            free, slow = run()[1], run("--predict-latency", "m=100")[1]
+            self.assertGreaterEqual(step(slow) - step(free), 100.0)
+            done, result = run("--versus", "plas")
+            self.assertIsNone(result)
+            self.assertIn("not being run", done.stderr)
 
     def test_unknown_policy_is_rejected(self):
         with self.assertRaises(ValueError):
