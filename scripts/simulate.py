@@ -15,7 +15,8 @@ fields, so this script assumes:
 * Each slot serves one call at full speed; batching slowdown is not modelled.
 * A tool batch waits for the slowest of its results; each result's latency is
   lognormal. A follow-up user message waits a constant think time.
-* External waits release the slot. Preemption is free (no KV-cache cost).
+* External waits release the slot. Only plas interrupts running calls, unless
+  --preempt is given. Preemption is free (no KV-cache cost).
 
 Policies:
 
@@ -39,8 +40,9 @@ Policies:
           every call of the program and counts down while that call runs.
 * static:NAME  The same predictor used once: only the prediction made before
           the program's first call, counting down with attained service.
-* oracle  Shortest remaining program service with perfect information. A
-          reference for the same slot model, not a global optimum.
+          Neither interrupts a running call unless --preempt is given.
+* oracle  Shortest remaining program service with perfect information, under
+          the same slot rule as step:NAME. A reference, not a global optimum.
 """
 
 import argparse
@@ -65,7 +67,7 @@ def plas_thresholds(base_s, ratio, levels):
     return [base_s * ratio ** i for i in range(levels - 1)]
 
 
-def simulate(programs, policy, slots, thresholds=()):
+def simulate(programs, policy, slots, thresholds=(), *, preempt=False):
     """Run one policy and return each program's finish time.
 
     `programs` is a list of dicts with `arrival` (seconds) and `calls`, a list
@@ -75,6 +77,10 @@ def simulate(programs, policy, slots, thresholds=()):
     item 3 for `ssjf-noisy`. `step:NAME` and `static:NAME` read tuple item 4, a
     dict from predictor name to the predicted remaining program service in
     seconds, made before that call.
+
+    A running call is never interrupted by `step:NAME`, `static:NAME` or
+    `oracle` unless `preempt` is true. `plas` always interrupts, as its rule
+    requires; `fcfs` and the SSJF policies never do.
     """
     mode, _, predictor = policy.partition(":")
     if policy not in POLICIES and not (mode in ("step", "static") and predictor):
@@ -105,14 +111,15 @@ def simulate(programs, policy, slots, thresholds=()):
         if policy in PREDICTION_FIELD:
             predicted = programs[pid]["calls"][index[pid]][PREDICTION_FIELD[policy]]
             return (pid not in holding, predicted, ready_at[pid], pid)
+        waiting = not preempt and pid not in holding  # running calls rank first
         if mode == "step":
             call = programs[pid]["calls"][index[pid]]
             used = call[1] - remaining[pid]
-            return (max(call[4][predictor] - used, 0.0), ready_at[pid], pid)
+            return (waiting, max(call[4][predictor] - used, 0.0), ready_at[pid], pid)
         if mode == "static":
             first = programs[pid]["calls"][0][4][predictor]
-            return (max(first - attained[pid], 0.0), ready_at[pid], pid)
-        return (remaining[pid] + future[pid], ready_at[pid], pid)
+            return (waiting, max(first - attained[pid], 0.0), ready_at[pid], pid)
+        return (waiting, remaining[pid] + future[pid], ready_at[pid], pid)
 
     while pending or active:
         step = math.inf
@@ -267,7 +274,8 @@ def run_experiment(pool, args):
                 programs.append({"arrival": clock, "calls": program["calls"]})
             alone = [sum(c[0] + c[1] for c in p["calls"]) for p in programs]
             for policy in args.policies:
-                finish = simulate(programs, policy, args.slots, thresholds)
+                finish = simulate(programs, policy, args.slots, thresholds,
+                                  preempt=args.preempt)
                 response = [f - p["arrival"] for f, p in zip(finish, programs)]
                 per_trial[policy].append({
                     "mean_response_s": statistics.fmean(response),
@@ -309,6 +317,9 @@ def main():
     parser.add_argument("--user-think-s", type=float, default=0.0)
     parser.add_argument("--ssjf-noise-sigma", type=float, default=1.0,
                         help="sigma of the lognormal error on ssjf-noisy predictions")
+    parser.add_argument("--preempt", action="store_true",
+                        help="let step:NAME, static:NAME and oracle interrupt a running "
+                             "call for free; by default they wait for a free slot")
     parser.add_argument("--plas-base-s", type=float, default=2.0,
                         help="attained service at which a program leaves the top queue")
     parser.add_argument("--plas-ratio", type=float, default=2.0)

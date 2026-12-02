@@ -93,6 +93,15 @@ class Simulate(unittest.TestCase):
         # With the refreshed prediction (0.5), A's second call goes first.
         self.assertEqual(simulate([a, b], "step:m", 1), [2.0, 5.0])
 
+    def test_prediction_policies_interrupt_only_when_asked(self):
+        # B arrives while A runs and has less work left.
+        a = program(0.0, (0.0, 5.0, 0, 0, {"m": 5.0}))
+        b = program(1.0, (0.0, 1.0, 0, 0, {"m": 1.0}))
+        for policy in ("step:m", "static:m", "oracle"):
+            with self.subTest(policy):
+                self.assertEqual(simulate([a, b], policy, 1), [5.0, 6.0])
+                self.assertEqual(simulate([a, b], policy, 1, preempt=True), [6.0, 2.0])
+
     def test_unknown_policy_is_rejected(self):
         with self.assertRaises(ValueError):
             simulate([program(0.0, (0.0, 1.0))], "step:", 1)
