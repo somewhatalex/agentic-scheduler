@@ -33,6 +33,12 @@ Policies:
 * ssjf-noisy  The same with multiplicative lognormal error on each predicted
           length (--ssjf-noise-sigma), standing in for an imperfect predictor.
           The error level is our assumption, not the paper's measured accuracy.
+* step:NAME    The proposed scheduler, for a predictions file given as
+          --predictions NAME=FILE: the program with the least predicted
+          remaining LLM service runs first. The prediction is refreshed before
+          every call of the program and counts down while that call runs.
+* static:NAME  The same predictor used once: only the prediction made before
+          the program's first call, counting down with attained service.
 * oracle  Shortest remaining program service with perfect information. A
           reference for the same slot model, not a global optimum.
 """
@@ -66,9 +72,12 @@ def simulate(programs, policy, slots, thresholds=()):
     of (wait_before_s, service_s) tuples in execution order. The wait happens
     before the call becomes ready and does not hold a slot. The SSJF policies
     also need each call's predicted output length: tuple item 2 for `ssjf` and
-    item 3 for `ssjf-noisy`.
+    item 3 for `ssjf-noisy`. `step:NAME` and `static:NAME` read tuple item 4, a
+    dict from predictor name to the predicted remaining program service in
+    seconds, made before that call.
     """
-    if policy not in POLICIES:
+    mode, _, predictor = policy.partition(":")
+    if policy not in POLICIES and not (mode in ("step", "static") and predictor):
         raise ValueError(f"unknown policy: {policy}")
     count = len(programs)
     index = [0] * count          # current call
@@ -96,6 +105,13 @@ def simulate(programs, policy, slots, thresholds=()):
         if policy in PREDICTION_FIELD:
             predicted = programs[pid]["calls"][index[pid]][PREDICTION_FIELD[policy]]
             return (pid not in holding, predicted, ready_at[pid], pid)
+        if mode == "step":
+            call = programs[pid]["calls"][index[pid]]
+            used = call[1] - remaining[pid]
+            return (max(call[4][predictor] - used, 0.0), ready_at[pid], pid)
+        if mode == "static":
+            first = programs[pid]["calls"][0][4][predictor]
+            return (max(first - attained[pid], 0.0), ready_at[pid], pid)
         return (remaining[pid] + future[pid], ready_at[pid], pid)
 
     while pending or active:
@@ -140,7 +156,7 @@ def load_programs(processed, *, split=None, subsets=None):
     if not (processed / "_SUCCESS").exists():
         raise SystemExit(f"{processed} is not a completed ingestion run")
     calls = pq.read_table(processed / "calls.parquet", columns=[
-        "program_id", "subset", "split", "prefix_end", "interrupt_message_indices",
+        "program_id", "call_id", "subset", "split", "prefix_end", "interrupt_message_indices",
         "recorded_context_tokens", "recorded_output_tokens", "program_complete"])
     mask = calls["program_complete"]
     if split:
@@ -168,8 +184,10 @@ def load_programs(processed, *, split=None, subsets=None):
             skipped.add(pid)
             continue
         interrupts = [roles[(pid, i)] for i in row["interrupt_message_indices"]]
-        program = programs.setdefault(pid, {"program_id": pid, "subset": row["subset"], "calls": []})
+        program = programs.setdefault(pid, {"program_id": pid, "subset": row["subset"],
+                                            "split": row["split"], "calls": []})
         program["calls"].append({
+            "call_id": row["call_id"],
             "context_tokens": row["recorded_context_tokens"],
             "output_tokens": row["recorded_output_tokens"]
                              + payload_chars.get((pid, row["prefix_end"]), 0) // 4,
@@ -180,8 +198,12 @@ def load_programs(processed, *, split=None, subsets=None):
 
 
 def apply_timing(program, *, prefill_tps, decode_tps, tool_median_s, tool_sigma,
-                 user_think_s, ssjf_noise_sigma, seed):
-    """Turn token facts into (wait_s, service_s, output_tokens, noisy_output_tokens).
+                 user_think_s, ssjf_noise_sigma, seed, predictions=None):
+    """Turn token facts into (wait_s, service_s, output_tokens, noisy_output_tokens,
+    {predictor name: predicted remaining program service}).
+
+    `predictions` maps a predictor name to {call_id: seconds}; every call of the
+    program must have a prediction.
 
     Draws depend only on the seed and program, so every policy sees the same ones.
     """
@@ -193,10 +215,25 @@ def apply_timing(program, *, prefill_tps, decode_tps, tool_median_s, tool_sigma,
                     for _ in range(call["tool_results"])), default=0.0)
         if call["user_followup"]:
             wait += user_think_s
-        service = call["context_tokens"] / prefill_tps + call["output_tokens"] / decode_tps
+        service = call_service_s(call, prefill_tps, decode_tps)
         timed.append((wait, service, call["output_tokens"],
-                      call["output_tokens"] * noise.lognormvariate(0.0, ssjf_noise_sigma)))
+                      call["output_tokens"] * noise.lognormvariate(0.0, ssjf_noise_sigma),
+                      {name: by_call[call["call_id"]]
+                       for name, by_call in (predictions or {}).items()}))
     return timed
+
+
+def call_service_s(call, prefill_tps, decode_tps):
+    return call["context_tokens"] / prefill_tps + call["output_tokens"] / decode_tps
+
+
+def read_predictions(path):
+    """Read {call_id: predicted remaining program service in seconds}."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path, columns=["call_id", "pred_remaining_service_s"])
+    return dict(zip(table["call_id"].to_pylist(),
+                    table["pred_remaining_service_s"].to_pylist()))
 
 
 def percentile(values, q):
@@ -252,7 +289,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("processed", help="schema-version-2 ingestion output directory")
     parser.add_argument("--output", help="write results and settings to this new JSON file")
-    parser.add_argument("--policies", nargs="+", default=list(POLICIES), choices=POLICIES)
+    parser.add_argument("--policies", nargs="+", default=list(POLICIES),
+                        help="any of: " + ", ".join(POLICIES) + ", step:NAME, static:NAME")
+    parser.add_argument("--predictions", nargs="+", default=[], metavar="NAME=FILE",
+                        help="predictions written by train_predictors.py; adds the "
+                             "step:NAME and static:NAME policies. Use with --split test.")
     parser.add_argument("--loads", nargs="+", default=["batch", "0.5", "0.8", "0.95"],
                         help="'batch' (all arrive at 0) or an offered LLM load in (0, 1)")
     parser.add_argument("--programs", type=int, default=500, help="programs per trial")
@@ -276,6 +317,11 @@ def main():
     if args.output and Path(args.output).exists():
         raise SystemExit(f"{args.output} already exists")
 
+    predictions = {}
+    for item in args.predictions:
+        name, _, path = item.partition("=")
+        predictions[name] = read_predictions(path)
+        args.policies += [f"step:{name}", f"static:{name}"]
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)
     if not pool:
         raise SystemExit("no complete programs matched")
@@ -284,13 +330,13 @@ def main():
             program, prefill_tps=args.prefill_tps, decode_tps=args.decode_tps,
             tool_median_s=args.tool_median_s, tool_sigma=args.tool_sigma,
             user_think_s=args.user_think_s, ssjf_noise_sigma=args.ssjf_noise_sigma,
-            seed=args.seed)
+            seed=args.seed, predictions=predictions)
     results = run_experiment(pool, args)
 
     print(f"{len(pool)} complete programs available ({skipped} skipped for missing token counts); "
           f"{min(args.programs, len(pool))} per trial, {args.trials} trials, {args.slots} slots")
     print("Simulation estimates under assumed timing; see --help.\n")
-    print(f"{'load':>6} {'policy':>10} {'mean resp s':>12} {'p95 resp s':>11} "
+    print(f"{'load':>6} {'policy':>16} {'mean resp s':>12} {'p95 resp s':>11} "
           f"{'p95 slowdown':>13} {'vs fcfs s (95% CI)':>22}")
     for row in results:
         versus = ""
@@ -298,7 +344,7 @@ def main():
             versus = f"{row['mean_response_vs_fcfs_s']:+.1f}"
             if row["vs_fcfs_ci95_s"] is not None:
                 versus += f" ± {row['vs_fcfs_ci95_s']:.1f}"
-        print(f"{row['load']:>6} {row['policy']:>10} {row['mean_response_s']:>12.1f} "
+        print(f"{row['load']:>6} {row['policy']:>16} {row['mean_response_s']:>12.1f} "
               f"{row['p95_response_s']:>11.1f} {row['p95_slowdown']:>13.1f} {versus:>22}")
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)

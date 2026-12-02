@@ -67,6 +67,30 @@ class Simulate(unittest.TestCase):
                     program(8.0, (0.0, 2.0, 50, 50))]
         self.assertEqual(simulate(programs, "ssjf", 1), [10.0, 12.0])
 
+    def test_step_policy_uses_the_prediction_made_before_each_call(self):
+        # A looks long at arrival, but its second call is predicted to be nearly done.
+        a = program(0.0, (0.0, 1.0, 0, 0, {"m": 9.0}), (0.0, 1.0, 0, 0, {"m": 1.0}))
+        b = program(0.0, (0.0, 3.0, 0, 0, {"m": 3.0}))
+        # B runs first; after A's first call, A's refreshed prediction would beat B,
+        # but B is already done. A then finishes at 5.
+        self.assertEqual(simulate([a, b], "step:m", 1), [5.0, 3.0])
+        c = program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}), (0.0, 1.0, 0, 0, {"m": 1.0}))
+        # C starts ahead of B (2 < 3) and stays ahead after its prediction refreshes.
+        self.assertEqual(simulate([c, b], "step:m", 1), [2.0, 5.0])
+
+    def test_static_policy_keeps_the_first_prediction(self):
+        # A's first prediction (10) is never refreshed: it counts down to 9 after one
+        # second of service, still above B's 3, so B goes before A's second call.
+        a = program(0.0, (0.0, 1.0, 0, 0, {"m": 10.0}), (0.0, 1.0, 0, 0, {"m": 0.5}))
+        b = program(1.0, (0.0, 3.0, 0, 0, {"m": 3.0}))
+        self.assertEqual(simulate([a, b], "static:m", 1), [5.0, 4.0])
+        # With the refreshed prediction (0.5), A's second call goes first.
+        self.assertEqual(simulate([a, b], "step:m", 1), [2.0, 5.0])
+
+    def test_unknown_policy_is_rejected(self):
+        with self.assertRaises(ValueError):
+            simulate([program(0.0, (0.0, 1.0))], "step:", 1)
+
     def test_slots_run_calls_concurrently(self):
         programs = [program(0.0, (0.0, 4.0)), program(0.0, (0.0, 4.0))]
         self.assertEqual(simulate(programs, "fcfs", 2), [4.0, 4.0])

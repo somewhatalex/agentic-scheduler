@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Train remaining-work predictors on an ingestion run (CPU only).
+
+Each example is the moment before one LLM call of a complete program. Two
+targets are predicted from the progress features listed in audit.json:
+
+* remaining_service_s   LLM service the program still needs, this call
+                        included, under the simulator's timing model. It
+                        depends on --prefill-tps and --decode-tps, so pass the
+                        same values to simulate.py.
+* remaining_tool_calls  Tool calls the program has yet to issue.
+
+Predictors, both fitted on log(1+y) using the train split only:
+
+* step-mean  The mean target at each program step index.
+* gbt        Gradient-boosted trees (LightGBM, Huber loss), early-stopped on
+             the validation split.
+
+The output directory gets metrics.json and, per predictor, a Parquet file of
+remaining-service predictions for every call, which simulate.py reads with
+--predictions NAME=FILE. Only test-split predictions are out of sample.
+"""
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from simulate import call_service_s, load_programs  # noqa: E402
+
+TARGETS = ("remaining_service_s", "remaining_tool_calls")
+
+
+def load_examples(processed, prefill_tps, decode_tps):
+    """Return feature names and a dict of aligned arrays, one row per call."""
+    import pyarrow.parquet as pq
+
+    processed = Path(processed)
+    features = json.loads((processed / "audit.json").read_text())["feature_columns"]
+    programs, _ = load_programs(processed)
+    remaining = {}
+    for program in programs:
+        left = 0.0
+        for call in reversed(program["calls"]):
+            left += call_service_s(call, prefill_tps, decode_tps)
+            remaining[call["call_id"]] = left
+    table = pq.read_table(processed / "examples.parquet", columns=[
+        "call_id", "trajectory_id", "split", "y_program_remaining_tool_calls", *features])
+    rows = [row for row in table.to_pylist() if row["call_id"] in remaining]
+    if len(rows) != len(remaining):
+        raise SystemExit(f"{len(remaining) - len(rows)} calls of complete programs have no example")
+    data = {
+        "call_id": [row["call_id"] for row in rows],
+        "program": np.array([row["trajectory_id"] for row in rows]),
+        "split": np.array([row["split"] for row in rows]),
+        "remaining_service_s": np.array([remaining[row["call_id"]] for row in rows]),
+        "remaining_tool_calls": np.array(
+            [row["y_program_remaining_tool_calls"] for row in rows], dtype=float),
+    }
+    train = data["split"] == "train"
+    tools = sorted({row["last_tool_name"] for row, keep in zip(rows, train)
+                    if keep and row["last_tool_name"] is not None})
+    code = {name: i for i, name in enumerate(tools)}
+    matrix = np.empty((len(rows), len(features)))
+    for j, name in enumerate(features):
+        for i, row in enumerate(rows):
+            value = row[name]
+            if name == "last_tool_name":  # unseen or absent tools count as missing
+                matrix[i, j] = code.get(value, np.nan)
+            else:
+                matrix[i, j] = np.nan if value is None else float(value)
+    data["X"] = matrix
+    return features, data
+
+
+def fit_step_mean(data, target, train):
+    steps = data["X"][:, data["features"].index("program_step_index")]
+    logs = np.log1p(data[target])
+    sums, counts = defaultdict(float), defaultdict(int)
+    for step, value in zip(steps[train], logs[train]):
+        sums[step] += value
+        counts[step] += 1
+    fallback = logs[train].mean()  # steps never seen in training
+    return np.expm1([sums[s] / counts[s] if counts[s] else fallback for s in steps])
+
+
+def fit_gbt(data, target, train, validation, seed):
+    import lightgbm as lgb
+
+    logs = np.log1p(data[target])
+    categorical = [data["features"].index("last_tool_name")]
+    model = lgb.LGBMRegressor(
+        objective="huber", n_estimators=3000, learning_rate=0.05, num_leaves=63,
+        min_child_samples=50, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
+        random_state=seed, verbose=-1)
+    model.fit(data["X"][train], logs[train],
+              eval_X=data["X"][validation], eval_y=logs[validation],
+              categorical_feature=categorical,
+              callbacks=[lgb.early_stopping(100, verbose=False)])
+    importance = dict(zip(data["features"], (int(v) for v in model.feature_importances_)))
+    return np.clip(np.expm1(model.predict(data["X"])), 0.0, None), model.best_iteration_, importance
+
+
+def evaluate(truth, predicted, programs):
+    """MAE and RMSLE averaged within each program first, then across programs,
+    so long programs do not dominate; Kendall tau-b over all examples."""
+    from scipy.stats import kendalltau
+
+    absolute = np.abs(predicted - truth)
+    squared_log = (np.log1p(predicted) - np.log1p(truth)) ** 2
+    _, inverse = np.unique(programs, return_inverse=True)
+    per_program = np.bincount(inverse)
+    return {
+        "mae": float((np.bincount(inverse, absolute) / per_program).mean()),
+        "rmsle": float(np.sqrt((np.bincount(inverse, squared_log) / per_program).mean())),
+        "kendall_tau_b": float(kendalltau(truth, predicted).statistic),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("processed", help="schema-version-2 ingestion output directory")
+    parser.add_argument("output", help="new directory for predictions and metrics")
+    parser.add_argument("--prefill-tps", type=float, default=5000.0)
+    parser.add_argument("--decode-tps", type=float, default=50.0)
+    parser.add_argument("--seed", type=int, default=585)
+    args = parser.parse_args()
+    output = Path(args.output)
+    output.mkdir(parents=True, exist_ok=False)
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps)
+    data["features"] = features
+    train, validation, test = (data["split"] == s for s in ("train", "validation", "test"))
+    report = {"settings": vars(args), "features": features,
+              "examples": {s: int((data["split"] == s).sum()) for s in ("train", "validation", "test")},
+              "test_programs": int(len(set(data["program"][test]))), "metrics": {}}
+    print(f"examples: {report['examples']}; test programs: {report['test_programs']}\n")
+    print(f"{'target':>21} {'predictor':>10} {'MAE':>8} {'RMSLE':>7} {'Kendall tau':>12}")
+    for target in TARGETS:
+        predictions = {"step-mean": fit_step_mean(data, target, train)}
+        predictions["gbt"], trees, importance = fit_gbt(data, target, train, validation, args.seed)
+        report[f"gbt_{target}"] = {"trees": trees, "split_counts": importance}
+        for name, predicted in predictions.items():
+            metrics = evaluate(data[target][test], predicted[test], data["program"][test])
+            report["metrics"][f"{target}/{name}"] = metrics
+            print(f"{target:>21} {name:>10} {metrics['mae']:>8.2f} {metrics['rmsle']:>7.3f} "
+                  f"{metrics['kendall_tau_b']:>12.3f}")
+            if target == "remaining_service_s":
+                pq.write_table(pa.table({
+                    "call_id": data["call_id"], "split": data["split"],
+                    "remaining_service_s": data[target],
+                    "pred_remaining_service_s": predicted}), output / f"{name}.parquet")
+    (output / "metrics.json").write_text(json.dumps(report, indent=2))
+    print(f"\nwrote {output}/ (MAE in seconds or tool calls; test split, averaged per program)")
+
+
+if __name__ == "__main__":
+    main()
