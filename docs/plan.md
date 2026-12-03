@@ -48,7 +48,7 @@ the dataset has saved tool answers, not working tools.
 | Date | Work | Done when |
 | --- | --- | --- |
 | Done | **Merge PR #1 and PR #2.** | On `main` |
-| Dec 3 | **Push, review, and merge the fair-comparison branch.** | It is on `main` |
+| Done | **Merge the fair-comparison branch and the measured speeds (PR #3 to #5).** | On `main` |
 | Dec 2-3 | **Get a random sample:** all 5,968 search tasks, plus 20,000 from each other file. | About 4,200 complete test tasks (estimate) |
 | Done | **Make the labels:** model time left and tool calls left, at every step. | Time left at step 1 equals the simulator's total model time |
 | Done; retrain on the new sample | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
@@ -65,8 +65,8 @@ Agentix-style, at 95% busy and all at once.
 
 ## Before the report
 
-1. **Measure model speed.** Use a GPU if we get one. If not, use a Mac and say so.
-   Rerun the results with those speeds.
+1. **Measure model speed.** Done on an old GPU, and the results are rerun. A newer GPU
+   with real serving software would be better.
 2. **Train BERT** for our predictor, and for a real SSJF baseline.
 3. **Test on unseen data:** hold out customer-service domains, then all of search.
 4. **Use better tool delays:** sample them from measured agent traces, as the
@@ -93,28 +93,20 @@ of its rule and say so.
 
 ## What we know so far
 
-These are simulated, from 2,769 test tasks and 20 trials. Full tables are in the
-README.
+These are simulated, at the measured speeds, without the prefix cache. Full tables are in
+[results.md](results.md).
 
-- **Guessing every step beats guessing once:** -79.5 ± 14.9 s (-6.2%) all at
-  once, and -3.7 ± 1.7 s (-3.6%) at 95% busy. At 80% busy it is
-  about 0.3%.
-- **Ours beats Agentix-style:** -629.3 ± 13.7 s (-34.3%) all at once, and
-  -21.6 ± 7.7 s (-17.5%) at 95% busy.
-- **The slowest tasks are less clear:** at 95% busy, our p95 time is 348 s. That
-  beats Agentix-style (515 s) but not perfect SSJF (335 s).
-- **Perfect SSJF is close to us when busy:** ours is 1.8% faster at 95% busy, tied
-  at 90%, and 13.3% faster all at once.
-- **Prediction time is tiny for trees** (0.055 ms). BERT still has to be measured.
-- **The milestone report needs two fixes.** Perfect information could interrupt for
-  free, and SSJF kept its slot when a task's next step was ready at once. With both
-  fixed, perfect information saves 52% all at once and 29% at 95% busy (it was 33%),
-  on the first 1,500 rows of each file.
-- **Guessed speeds did not change the order.** We tried four model speeds and two
-  tool delays (20 trials each), before these fixes and without our predictor. That
-  code is not in this repo, so rerun it before using it.
-- **Light load will not show a benefit.** At 50% busy, perfect information saves
-  under 1%.
+- **Guessing every step beats guessing once:** -484.7 ± 72.4 s (-8.1%) all at
+  once and -10.5 ± 6.6 s (-2.0%) at 95% busy. At 80% busy it is too close to call.
+- **Ours beats Agentix-style,** even after we tuned its cutoffs:
+  -93.7 ± 31.9 s (-15.7%) at 95% busy.
+- **The slowest tasks are mixed against SSJF.** Ours beats Agentix-style there at every load.
+- **The lead over SSJF depends on the cache:** 10.2% at 95% busy without it, 1.9% with it.
+  The proposal does not mention the cache. We show both.
+- **Prediction time is tiny for trees.** BERT still has to be measured.
+- **The milestone report needs two fixes.** Perfect information could interrupt for free,
+  and SSJF kept its slot when a task's next step was ready at once.
+- **Tool delays are still guesses.** The new timing data has only model speeds.
 
 ## Risks
 

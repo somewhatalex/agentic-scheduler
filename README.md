@@ -101,75 +101,47 @@ queue; it holds no server slot.
 
 On a Mac, LightGBM needs OpenMP: run `brew install libomp` first.
 
-```bash
-python scripts/train_predictors.py data/processed/slice-30k-v2 data/predictions/slice-30k-v2
-python scripts/simulate.py data/processed/slice-30k-v2 --split test \
-    --predictions gbt=data/predictions/slice-30k-v2/gbt.parquet \
-                  text=data/predictions/slice-30k-v2/gbt-text.parquet \
-    --loads batch 0.8 0.9 0.95 --trials 20 --versus fcfs plas static:gbt ssjf
-```
+### Results
 
-Results on a larger slice (the first 12,000 rows of each Nemotron file, 29,968
-conversations; 141,258 training examples;
-2,769 held-out test programs). Kendall tau for remaining LLM time on the test
-split is 0.05 for the step-conditional mean, 0.49 for the trees, and 0.51 for
-trees + text. Mean response time in seconds on the test programs (20 trials of
-500 programs, 8 slots):
+Simulated average time to finish a task, in seconds, at the measured speeds below (20
+trials of 500 test tasks, 8 slots, no prefix cache). SSJF knows the true reply lengths.
 
-| Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Trees + text, every step | Perfect information |
+| Load | FCFS | Agentix-style | SSJF | Trees, once | **Trees, every step (ours)** | Trees + text, every step | Perfect guesses |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| batch | 1985.7 | 1832.4 | 1387.3 | 1282.6 | 1203.1 | 1159.2 | 952.3 |
-| 0.8 | 80.6 | 79.4 | 77.2 | 77.0 | 76.7 | 76.6 | 75.4 |
-| 0.9 | 104.3 | 94.8 | 86.7 | 88.1 | 86.9 | 86.1 | 81.7 |
-| 0.95 | 136.5 | 123.1 | 103.3 | 105.3 | 101.5 | 101.1 | 93.6 |
+| All at once | 9,203.9 | 8,323.0 | 7,527.7 | 6,000.0 | 5,515.3 | 5,336.7 | 4,418.7 |
+| 80% busy | 421.9 | 404.8 | 404.2 | 391.9 | 391.4 | 390.3 | 383.7 |
+| 90% busy | 524.6 | 476.1 | 463.0 | 435.7 | 433.7 | 428.7 | 412.4 |
+| 95% busy | 695.3 | 598.4 | 562.1 | 515.1 | 504.7 | 500.4 | 466.8 |
 
-Trees that predict every step, compared directly on the same trials (negative is
-faster; ranges are 95%):
+Trees that guess every step (ours) against each rival (negative is faster):
 
-| Load | Against Agentix-style | Against predicting once | Against SSJF, perfect length |
+| Load | Against Agentix-style | Against guessing once | Against SSJF |
 | --- | --- | --- | --- |
-| batch | -629.3 ± 13.7 s (-34.3%) | -79.5 ± 14.9 s (-6.2%) | -184.2 ± 11.4 s (-13.3%) |
-| 0.8 | -2.7 ± 1.0 s (-3.3%) | -0.2 ± 0.2 s (-0.3%) | -0.5 ± 0.3 s (-0.7%) |
-| 0.9 | -7.9 ± 3.5 s (-8.3%) | -1.3 ± 0.9 s (-1.4%) | +0.1 ± 2.6 s (+0.2%) |
-| 0.95 | -21.6 ± 7.7 s (-17.5%) | -3.7 ± 1.7 s (-3.6%) | -1.8 ± 1.2 s (-1.8%) |
+| All at once | -2,807.7 ± 73.2 s (-33.7%) | -484.7 ± 72.4 s (-8.1%) | -2,012.4 ± 94.0 s (-26.7%) |
+| 80% busy | -13.5 ± 5.5 s (-3.3%) | -0.5 ± 1.2 s (-0.1%) | -12.9 ± 4.5 s (-3.2%) |
+| 90% busy | -42.5 ± 20.0 s (-8.9%) | -2.0 ± 1.9 s (-0.5%) | -29.3 ± 7.5 s (-6.3%) |
+| 95% busy | -93.7 ± 31.9 s (-15.7%) | -10.5 ± 6.6 s (-2.0%) | -57.4 ± 12.8 s (-10.2%) |
 
-- **Ours beats Agentix-style** at every load tested.
-- **Every step beats once** at loads batch, 0.9, and 0.95. At 0.8 the gain is
-  about 0.3%.
-- **Against perfect-length SSJF** the trees win in batch, are ahead by about 2% at
-  0.95, and tie at 0.9.
-- **Prediction time is small:** 0.055 ms for the trees and 0.9 ms for trees +
-  text (one row, one Mac; one CPU thread for the trees). If each prediction took 100 ms
-  (`--predict-latency gbt=0.1`), predicting every step would be slower than
-  predicting once at load 0.8, and still faster at 0.95.
+- **Guessing every step beats guessing once,** mostly when the server is very busy. At
+  80% busy it is too close to call.
+- **The lead over SSJF depends on the prefix cache.** At 95% busy it is 10.2% without the
+  cache and 1.9% with it.
+- **Agentix-style uses a first cutoff tuned on validation tasks** (4 s, not the default 2 s).
+- **For the slowest tasks (p95),** ours beats Agentix-style at every load but is mixed
+  against SSJF.
 
-- **Any prediction time has a small cost.** When a user follows up at once, the
-  program loses its free slot while it waits for a guess. Even 1 microsecond has
-  this effect, so it comes from the slot rule more than from the predictor.
+Ranking score (Kendall tau) for remaining time at these speeds: 0.14 for the step mean,
+0.56 for the trees, and 0.59 for trees + text.
 
-The slowest tasks are less clear. This is the p95 response time in seconds (95%
-of programs finish at least this fast). Ours is better than Agentix-style at
-every load, but worse than perfect-length SSJF:
-
-| Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Perfect information |
-| --- | --- | --- | --- | --- | --- | --- |
-| batch | 3545.5 | 3457.5 | 3164.3 | 3259.1 | 3205.8 | 2967.1 |
-| 0.8 | 242.7 | 260.0 | 235.6 | 241.4 | 242.2 | 238.8 |
-| 0.9 | 319.8 | 340.5 | 268.9 | 303.3 | 289.9 | 268.1 |
-| 0.95 | 398.9 | 514.8 | 335.0 | 370.9 | 348.4 | 317.9 |
-
-Limits: these are simulation estimates with assumed token speeds, and the
-remaining-time label is built from those speeds. The slice is not a random
-sample. Trials reuse the same 2,769 test programs, so the ranges may be too
-narrow. The trees can tell the long search tasks apart by tool name, so part of
-the gain depends on the mix of subsets. SSJF is charged no prediction time.
+[docs/results.md](docs/results.md) has the cache results, the slowest tasks, the cutoff
+choice, the limits, and the commands to reproduce everything.
 
 ## Measured token speeds
 
-The results above assume 5,000 prefill and 50 decode tokens per second. On Dec 2
-we timed `Qwen/Qwen2.5-1.5B-Instruct` on a CloudLab `c240g5` node (one Tesla
-P100, 12 GB) with `scripts/profile_torch.py`: plain PyTorch 2.4 at half
-precision, no serving engine, synthetic prompts of 256 to 4,096 tokens with 128
+The baseline tables near the top assume 5,000 prefill and 50 decode tokens per second.
+The results just above use the 8-at-once row below. On Dec 2 we timed
+`Qwen/Qwen2.5-1.5B-Instruct` on a CloudLab `c240g5` node (one Tesla P100, 12 GB)
+with `scripts/profile_torch.py`: plain PyTorch 2.4 at half precision, no serving engine, synthetic prompts of 256 to 4,096 tokens with 128
 tokens decoded after each.
 
 | Requests at once | Prefill tokens/s per request | Decode tokens/s per request |
@@ -183,12 +155,12 @@ Limits: vLLM does not run on the P100 (0.34 and 0.6.3 both fail), so these are
 a lower bound on what a serving engine would reach. The longest prompts ran out
 of memory at 8 and 16 at once, so those rows are fitted on shorter prompts.
 Decoding slows as the prompt grows (at 4 at once, from 18.9 tokens/s at 256
-tokens to 9.6 at 4,096); the table gives the median. The simulation results
-above have not been rerun with these speeds.
+tokens to 9.6 at 4,096); the table gives the median.
 
 ## Next steps
 
 - Report p95 slowdown for the predictors.
+- Test with the real data mix (about 1% search).
 - Break down prediction error per step and on held-out domains.
 - Add plain "predict once" (no countdown).
 - Train the BERT predictor from the proposal.
@@ -199,6 +171,7 @@ above have not been rerun with these speeds.
 
 ## More detail
 
+- [docs/results.md](docs/results.md): the current results and how to reproduce them.
 - [docs/baseline.md](docs/baseline.md): policy definitions, full results, assumptions, and measuring token speeds with `scripts/profile_llm.py`.
 - [docs/gpu-session.md](docs/gpu-session.md): the plan for a GPU session on a CloudLab `c240g5` node, written for Nov 13; the reservation details in it are out of date.
 - [docs/cloudlab.md](docs/cloudlab.md): CloudLab profile, experiments, downloading the data, and running ingestion there.

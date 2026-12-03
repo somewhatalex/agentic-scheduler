@@ -150,7 +150,7 @@ report's) use the old rules.
   programs. This is not a random sample, and the three subsets are mixed
   equally, not in the corpus's proportions.
 - **Token speeds:** assumed 5,000 tokens/s prefill and 50 tokens/s decode. These
-  are placeholders until measured on a GPU.
+  are placeholders. [results.md](results.md) uses speeds measured on a GPU.
 - **Tool latency:** lognormal with a 1 s median and sigma 1, per tool result.
 - **User think time:** 0 s. A follow-up user message arrives immediately.
 - **Server:** 8 slots, each serving one call at full speed. Batching slowdown is
