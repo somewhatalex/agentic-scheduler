@@ -160,7 +160,8 @@ def main():
             if name.startswith("unseen-"):
                 held = work / predictor / "held_out_test_programs.txt"
                 tasks = len(held.read_text().split())
-                flags += ["--only", held, "--programs", min(200, tasks), "--predictions",
+                # At most half the tasks per trial, so trials are not near copies.
+                flags += ["--only", held, "--programs", min(200, tasks // 2), "--predictions",
                           f"seen={work / 'nocache' / 'gbt.parquet'}",
                           f"unseen={work / predictor / 'gbt.parquet'}",
                           "--versus", "fcfs", "plas", "ssjf", "once:unseen", "static:unseen",

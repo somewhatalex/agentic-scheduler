@@ -1,0 +1,568 @@
+{
+  "examples": {
+    "train": 131691,
+    "validation": 16338,
+    "test": 17639
+  },
+  "test_programs": 2769,
+  "metrics": {
+    "remaining_service_s/step-mean": {
+      "mae": 184.48527199276327,
+      "rmsle": 1.289982132713793,
+      "kendall_tau_b": 0.13578222559208794
+    },
+    "remaining_service_s/gbt": {
+      "mae": 124.2878268584327,
+      "rmsle": 0.7892552315200777,
+      "kendall_tau_b": 0.5612265378588319
+    },
+    "remaining_service_s/gbt-text": {
+      "mae": 118.41125353684276,
+      "rmsle": 0.7504189076759991,
+      "kendall_tau_b": 0.58635020493847
+    },
+    "remaining_tool_calls/step-mean": {
+      "mae": 2.2011568652483176,
+      "rmsle": 0.8439935706058284,
+      "kendall_tau_b": 0.10078073533798144
+    },
+    "remaining_tool_calls/gbt": {
+      "mae": 1.37970130161392,
+      "rmsle": 0.5641904269256295,
+      "kendall_tau_b": 0.5584029149745057
+    },
+    "remaining_tool_calls/gbt-text": {
+      "mae": 1.3101456547053527,
+      "rmsle": 0.538362030160448,
+      "kendall_tau_b": 0.5720868924589327
+    }
+  },
+  "by_step": {
+    "remaining_service_s/step-mean": {
+      "1": {
+        "examples": 2769,
+        "mae": 254.64909500431366,
+        "rmsle": 1.1448983266491881,
+        "kendall_tau_b": null
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 196.269979326606,
+        "rmsle": 0.9734580892875313,
+        "kendall_tau_b": 0.10400479843310319
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 247.67893063231102,
+        "rmsle": 1.3244022435042182,
+        "kendall_tau_b": null
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 267.54215811847877,
+        "rmsle": 1.2523074247896524,
+        "kendall_tau_b": null
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 280.84772369217154,
+        "rmsle": 1.2738141334447253,
+        "kendall_tau_b": null
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 292.43582166776326,
+        "rmsle": 1.2363717686624955,
+        "kendall_tau_b": null
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 259.13764512141023,
+        "rmsle": 1.3456490114297557,
+        "kendall_tau_b": 0.07986460461225861
+      }
+    },
+    "remaining_service_s/gbt": {
+      "1": {
+        "examples": 2769,
+        "mae": 163.95708121502506,
+        "rmsle": 0.7905221970131567,
+        "kendall_tau_b": 0.42148280309537406
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 173.93870277956054,
+        "rmsle": 0.7273352324651003,
+        "kendall_tau_b": 0.30664137481274145
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 154.00217290038375,
+        "rmsle": 0.7654845783947897,
+        "kendall_tau_b": 0.5529525057175714
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 170.87649073931365,
+        "rmsle": 0.7631981228203032,
+        "kendall_tau_b": 0.5406041074723235
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 181.43858674643263,
+        "rmsle": 0.7784823620303442,
+        "kendall_tau_b": 0.5570400378328073
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 192.72651008861922,
+        "rmsle": 0.7723478251033968,
+        "kendall_tau_b": 0.541282413281531
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 183.61628464589285,
+        "rmsle": 0.8173661826229756,
+        "kendall_tau_b": 0.5107559012099927
+      }
+    },
+    "remaining_service_s/gbt-text": {
+      "1": {
+        "examples": 2769,
+        "mae": 154.06744142329853,
+        "rmsle": 0.7270104499237845,
+        "kendall_tau_b": 0.5176378982399569
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 162.97197586853548,
+        "rmsle": 0.6879377722016559,
+        "kendall_tau_b": 0.29920804348571906
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 148.55101043191766,
+        "rmsle": 0.7423275463830599,
+        "kendall_tau_b": 0.5915761160133559
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 164.39168854438623,
+        "rmsle": 0.7329693922789065,
+        "kendall_tau_b": 0.5759672006393436
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 175.35029180678808,
+        "rmsle": 0.7527496396841675,
+        "kendall_tau_b": 0.5830461567346111
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 187.89161047860796,
+        "rmsle": 0.7497245315450817,
+        "kendall_tau_b": 0.568381893725241
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 179.0764157568744,
+        "rmsle": 0.7910429229618471,
+        "kendall_tau_b": 0.5304747782701226
+      }
+    },
+    "remaining_tool_calls/step-mean": {
+      "1": {
+        "examples": 2769,
+        "mae": 2.939545615495682,
+        "rmsle": 0.7210100792093027,
+        "kendall_tau_b": null
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 1.5722516613642532,
+        "rmsle": 0.775954034703857,
+        "kendall_tau_b": 0.1956923207213513
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 2.9241100549203627,
+        "rmsle": 0.8344992986803225,
+        "kendall_tau_b": null
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 2.87907907190895,
+        "rmsle": 0.8192746947870977,
+        "kendall_tau_b": null
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 2.8423670475873224,
+        "rmsle": 0.8384726990886399,
+        "kendall_tau_b": null
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 2.793442918985263,
+        "rmsle": 0.8248015702288649,
+        "kendall_tau_b": null
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 2.4082049927733085,
+        "rmsle": 0.8999513017700127,
+        "kendall_tau_b": -0.0003105259482946046
+      }
+    },
+    "remaining_tool_calls/gbt": {
+      "1": {
+        "examples": 2769,
+        "mae": 1.8402552449019955,
+        "rmsle": 0.4848478126449825,
+        "kendall_tau_b": 0.4516912914175673
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 1.3935310195468433,
+        "rmsle": 0.7014572050014041,
+        "kendall_tau_b": 0.33839562325524697
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 1.6741865602359791,
+        "rmsle": 0.5056374373623419,
+        "kendall_tau_b": 0.5909390235056124
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 1.7055376319537476,
+        "rmsle": 0.5100097012844654,
+        "kendall_tau_b": 0.5845080847751186
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 1.7455117586547204,
+        "rmsle": 0.533718381544531,
+        "kendall_tau_b": 0.5851914527161594
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 1.796688242859675,
+        "rmsle": 0.5541637052744439,
+        "kendall_tau_b": 0.5500389399581106
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 1.6605574806136592,
+        "rmsle": 0.6590574979362324,
+        "kendall_tau_b": 0.5003724698418274
+      }
+    },
+    "remaining_tool_calls/gbt-text": {
+      "1": {
+        "examples": 2769,
+        "mae": 1.7592999831165252,
+        "rmsle": 0.46162502777923287,
+        "kendall_tau_b": 0.5148742299055609
+      },
+      "11+": {
+        "examples": 1904,
+        "mae": 1.338450282100404,
+        "rmsle": 0.6710658382778627,
+        "kendall_tau_b": 0.3297924767434887
+      },
+      "2": {
+        "examples": 2670,
+        "mae": 1.595008832835839,
+        "rmsle": 0.47891177964406706,
+        "kendall_tau_b": 0.6336517617898828
+      },
+      "3": {
+        "examples": 2215,
+        "mae": 1.6596328574968706,
+        "rmsle": 0.49520441930671794,
+        "kendall_tau_b": 0.608567154556513
+      },
+      "4": {
+        "examples": 1901,
+        "mae": 1.706140431549162,
+        "rmsle": 0.5195863897491133,
+        "kendall_tau_b": 0.6058546424644409
+      },
+      "5": {
+        "examples": 1584,
+        "mae": 1.7632804796915995,
+        "rmsle": 0.5408448047508371,
+        "kendall_tau_b": 0.5683669992605764
+      },
+      "6-10": {
+        "examples": 4596,
+        "mae": 1.6348214454612944,
+        "rmsle": 0.6445864534360436,
+        "kendall_tau_b": 0.5123905189951874
+      }
+    }
+  },
+  "by_subset": {
+    "remaining_service_s/step-mean": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 116.60395765364702,
+        "rmsle": 1.441784379640052,
+        "kendall_tau_b": -0.07075304441657429
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 376.38126457046167,
+        "rmsle": 1.076482057988518,
+        "kendall_tau_b": -0.21201955546238124
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 145.37728790592558,
+        "rmsle": 1.2125979525977857,
+        "kendall_tau_b": 0.15552392264807746
+      }
+    },
+    "remaining_service_s/gbt": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 49.33799433101311,
+        "rmsle": 0.7329057408771833,
+        "kendall_tau_b": 0.29905047270441576
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 301.4439309984984,
+        "rmsle": 0.7899192668341447,
+        "kendall_tau_b": 0.26347201900272554
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 103.62405666880842,
+        "rmsle": 0.8544399180595911,
+        "kendall_tau_b": 0.3969724104934834
+      }
+    },
+    "remaining_service_s/gbt-text": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 46.32990102621374,
+        "rmsle": 0.6933858329109139,
+        "kendall_tau_b": 0.3704808789691105
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 288.1637031533573,
+        "rmsle": 0.7507917565147711,
+        "kendall_tau_b": 0.29527773262869317
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 98.9426768786346,
+        "rmsle": 0.8162595087723014,
+        "kendall_tau_b": 0.43723977287652205
+      }
+    },
+    "remaining_tool_calls/step-mean": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 1.7198087592467624,
+        "rmsle": 0.838377330141157,
+        "kendall_tau_b": 0.281014225641766
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 3.624164111860537,
+        "rmsle": 0.816257976659027,
+        "kendall_tau_b": 0.4731156673819961
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 1.8834617472876798,
+        "rmsle": 0.8683685843273401,
+        "kendall_tau_b": 0.16238283780706025
+      }
+    },
+    "remaining_tool_calls/gbt": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 0.8917347736603933,
+        "rmsle": 0.5075568362574914,
+        "kendall_tau_b": 0.4497862696563327
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 2.7722595370642,
+        "rmsle": 0.6823488696230668,
+        "kendall_tau_b": 0.47617968874011984
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 1.0900716174376894,
+        "rmsle": 0.5468985528607735,
+        "kendall_tau_b": 0.4105664442613281
+      }
+    },
+    "remaining_tool_calls/gbt-text": {
+      "interactive_agent": {
+        "examples": 6113,
+        "mae": 0.8112695638037686,
+        "rmsle": 0.465694091073634,
+        "kendall_tau_b": 0.5084653695605403
+      },
+      "search": {
+        "examples": 7186,
+        "mae": 2.655904461373549,
+        "rmsle": 0.6541479685653516,
+        "kendall_tau_b": 0.4921503322222206
+      },
+      "tool_calling": {
+        "examples": 4340,
+        "mae": 1.0645786183770762,
+        "rmsle": 0.5403837339849421,
+        "kendall_tau_b": 0.4080100037180184
+      }
+    }
+  },
+  "predict_s": {
+    "step-mean": 2.919696271419525e-07,
+    "gbt": 3.2145995646715164e-05,
+    "gbt-text": 0.000766395591199398
+  },
+  "held_out": {
+    "domains": [
+      "accounting firms",
+      "adult daycare services",
+      "agriculture technology providers",
+      "airlines  aviation",
+      "alcohol e-commerce platforms",
+      "antique auction houses",
+      "antique dealerships",
+      "art dealers and galleries",
+      "art galleries and museums",
+      "automotive dealerships",
+      "aviation maintenance mro",
+      "beauty salons  spas",
+      "boat maintenance services",
+      "book publishers author services",
+      "boutique fitness studios",
+      "career coaching",
+      "career development coaches",
+      "catering  event cuisine",
+      "catering service providers",
+      "childcare  preschool centers",
+      "childcare and preschool centers",
+      "construction material supply",
+      "construction project management firms",
+      "corporate language training",
+      "cruise line operators",
+      "custom perfume ateliers",
+      "dating services",
+      "dementia care homes",
+      "disaster recovery services",
+      "e-learning platforms",
+      "education-edtech",
+      "educational institutions",
+      "electrical contractors",
+      "end-of-life planning services",
+      "engineering consulting",
+      "equestrian centers",
+      "escape room venues",
+      "estate tax planning",
+      "ethical diamond sourcing",
+      "fashion retail",
+      "fleet management software",
+      "freelance creative marketplaces",
+      "gaming hardware retailers",
+      "garden  nursery centers",
+      "gig economy job platforms",
+      "government agencies",
+      "handmade craft manufacturing",
+      "home staging companies",
+      "hotels-hospitality",
+      "independent film production",
+      "industrial manufacturing b2b",
+      "international student visa consultancies",
+      "investment  wealth management",
+      "job search platforms",
+      "landscaping and lawn care",
+      "library systems",
+      "logistics companies",
+      "luxury specialty retailers",
+      "marine equipment dealers",
+      "marine services boat maintenance",
+      "marine tourism operators",
+      "maritime shipping cargo",
+      "mobile car wash services",
+      "municipal park management",
+      "music lesson providers",
+      "national park services",
+      "on-demand laundry services",
+      "online education platforms",
+      "online marketplaces e.g., etsy, ebay",
+      "optometry and eyewear",
+      "organic farming suppliers",
+      "personal concierge services",
+      "property management companies",
+      "real estate",
+      "religious institutions",
+      "retail stores brick-and-mortar",
+      "ride-hailing companies",
+      "saas providers",
+      "security system companies",
+      "social media platforms",
+      "solar energy providers",
+      "specialty food  beverage distributors",
+      "specialty wine distributors",
+      "tattoo and body art studios",
+      "tax preparation services",
+      "technical support providers",
+      "theater and performing arts",
+      "utility providers",
+      "veterinary clinics",
+      "video game publishers",
+      "video gaming platforms",
+      "waste management companies",
+      "wedding planning",
+      "wedding venues",
+      "wine and beverage delivery",
+      "wine and spirits distributors",
+      "yacht and boat dealerships",
+      "yacht charter companies"
+    ],
+    "metrics": {
+      "remaining_service_s/step-mean": {
+        "mae": 118.3931334246568,
+        "rmsle": 1.5119992462153151,
+        "kendall_tau_b": -0.05620597812853261
+      },
+      "remaining_service_s/gbt": {
+        "mae": 51.36911099069934,
+        "rmsle": 0.7834577460957711,
+        "kendall_tau_b": 0.3162487829672576
+      },
+      "remaining_service_s/gbt-text": {
+        "mae": 48.03931521419832,
+        "rmsle": 0.7460716700674543,
+        "kendall_tau_b": 0.39184458592128735
+      },
+      "remaining_tool_calls/step-mean": {
+        "mae": 1.7279652945416253,
+        "rmsle": 0.8305312925979015,
+        "kendall_tau_b": 0.28833274429434247
+      },
+      "remaining_tool_calls/gbt": {
+        "mae": 0.8542457790651228,
+        "rmsle": 0.4791041260681241,
+        "kendall_tau_b": 0.4658245673607956
+      },
+      "remaining_tool_calls/gbt-text": {
+        "mae": 0.7907757677829553,
+        "rmsle": 0.44201757303368094,
+        "kendall_tau_b": 0.513554318531363
+      }
+    },
+    "test_programs": 220
+  }
+}

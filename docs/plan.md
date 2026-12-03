@@ -14,7 +14,8 @@ The answer must count the time spent predicting.
   (average by step, boosted trees, trees + text); our scheduler; "predict once,
   then count down"; plain "predict once"; the real data mix; scores by step, data type,
   and waiting line; prediction time; and perfect information without interrupting.
-- **Not built:** tests on unseen data, other tool delays, and the full dataset.
+  Also: tests on unseen topics and search, other tool delays, and steps done against steps left.
+- **Not built:** the full dataset, ranking by total time with tools, and the fallback.
 - **Skipped for now (Dec 2 decision):** BERT and a trained SSJF. We use two stand-in SSJFs.
   The proposal promised BERT, and the milestone report promised a BERT-based SSJF, so the
   report must say they were not done.
@@ -71,11 +72,10 @@ Agentix-style, at 95% busy and all at once.
 1. **Measure model speed.** Done on an old GPU, and the results are rerun. A newer GPU
    with real serving software would be better.
 2. **BERT and a trained SSJF:** skipped for now. Say so in the report.
-3. **Test on unseen data:** hold out customer-service domains, then all of search.
-4. **Use better tool delays:** sample them from measured agent traces, as the
-   proposal says. Then try other values.
+3. **Test on unseen data:** done. New topics work; unseen search fails.
+4. **Use better tool delays:** other values are done. Real traces are still missing.
 5. **Compare two rankings:** model time left, and total time left including tools.
-6. **Report work done against work left** for each data type.
+6. **Report work done against work left** for each data type: done.
 7. **Run the full dataset,** as the milestone report promised. The simulator loads
    every event into memory, so this may need a rewrite. If we use a sample, say why.
 8. **Update the docs:** add the detailed metrics, TRAIL, and ELIS, and fix the
@@ -99,13 +99,13 @@ of its rule and say so.
 These are simulated, with the real data mix, at the measured speeds, without the prefix cache. Full tables are in
 [results.md](results.md).
 
-- **Guessing every step beats guessing once:** -43.7 ± 22.2 s (-13.3%) at 95% busy, and
-  -57.2 ± 22.3 s (-16.8%) against guessing once and counting down.
-- **Against countdown, almost all of the gain comes from tool-calling tasks.** For customer
-  service and search alone, it is 0.5% or less.
-- **Ours beats Agentix-style,** with tuned cutoffs: -18.6 ± 6.4 s (-6.1%) at 95% busy.
-- **SSJF is close.** With true lengths, ours is 5.5% faster at 95% busy, and 2.5%
-  with the cache. SSJF wins when all tasks are customer service.
+- **Guessing every step beats guessing once:** 13.3% less time at 95% busy, and
+  16.8% against guessing once and counting down.
+- **Almost all of the gain over countdown comes from tool-calling tasks.**
+- **Ours beats Agentix-style** (tuned) by 6.1% and SSJF (true lengths) by 5.5% at 95% busy.
+  SSJF wins when all tasks are customer service.
+- **Unseen kinds of tasks:** new customer-service topics work, but unseen search fails.
+- **Slower tools shrink the lead.** At 60 s per tool, ours ties SSJF.
 - **Our old sample hid the gain.** It had 20% search tasks, and the real dataset has about 1%.
 - **Prediction time is tiny for trees.** BERT is skipped for now.
 - **The milestone report needs two fixes.** Perfect information could interrupt for free,

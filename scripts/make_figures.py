@@ -59,7 +59,7 @@ def mean_time(folder, out):
              ("once:gbt", "Guess once"), ("ssjf-noisy", "SSJF, made-up errors"),
              ("plas", "Agentix-style"), ("ssjf", "SSJF, true lengths"),
              ("step:gbt", "Guess every step (ours)"), ("oracle", "Perfect guesses (target)")]
-    figure, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=True)
+    figure, axes = plt.subplots(1, 2, figsize=(11, 4.8), sharey=True)
     for axis, (key, label) in zip(axes, [("batch", "All at once"), ("0.95", "95% busy")]):
         values = [rows[key, p]["mean_response_s"] for p, _ in names]
         axis.barh(range(len(names)), values, height=0.55,
@@ -71,10 +71,9 @@ def mean_time(folder, out):
         axis.set_xticks([])
         axis.spines["bottom"].set_visible(False)
         axis.set_title(label, loc="left", fontsize=11, color=MUTED)
-        axis.invert_yaxis()
     figure.subplots_adjust(left=0.22, right=0.98, bottom=0.04, wspace=0.08)
     finish(figure, "Average time to finish a task", "Simulated seconds, lower is better. Real "
-           "data mix, measured speeds, no cache.", out / "mean-time.png", 0.80)
+           "data mix, measured speeds, no cache.", out / "mean-time.png", 0.77)
 
 
 def dots(axis, names, points, color=OURS):
@@ -90,7 +89,7 @@ def dots(axis, names, points, color=OURS):
 
 def gain_by_load(folder, out):
     rows = load(folder, "real-nocache")
-    figure, axes = plt.subplots(1, 4, figsize=(12, 3.9), sharey=True, sharex=False)
+    figure, axes = plt.subplots(1, 4, figsize=(12, 4.2), sharey=True, sharex=False)
     for axis, (key, label) in zip(axes, LOADS):
         dots(axis, RIVALS, [gain(rows, key, rival) for rival, _ in RIVALS])
         axis.set_yticks(range(len(RIVALS)), [n for _, n in RIVALS])
@@ -99,10 +98,10 @@ def gain_by_load(folder, out):
     figure.subplots_adjust(left=0.17, right=0.985, bottom=0.10, wspace=0.16)
     finish(figure, "How much less time tasks take with ours", "Percent less than each rival. "
            "Right of 0 means ours is faster. Bars are 95% ranges. Scales differ.",
-           out / "gain-by-load.png", 0.76)
+           out / "gain-by-load.png", 0.71)
 
 
-def grouped(axis, labels, series, colors, fmt="{:.1f}%", width=0.36):
+def grouped(axis, labels, series, colors, fmt="{:.1f}%", width=0.26):
     for s, (name, points) in enumerate(series):
         xs = [i + (s - (len(series) - 1) / 2) * (width + 0.03) for i in range(len(labels))]
         axis.bar(xs, [p[0] for p in points], width=width, color=colors[s], label=name)
@@ -150,7 +149,7 @@ def cache_effect(folder, out):
 
 
 def by_type(folder, out):
-    figure, axes = plt.subplots(1, 3, figsize=(12, 3.9), sharey=True)
+    figure, axes = plt.subplots(1, 3, figsize=(12, 4.2), sharey=True)
     for axis, (key, label, _) in zip(axes, TYPES):
         rows = load(folder, f"type-{key}")
         dots(axis, RIVALS, [gain(rows, "0.95", rival) for rival, _ in RIVALS])
@@ -159,7 +158,7 @@ def by_type(folder, out):
     figure.subplots_adjust(left=0.17, right=0.985, bottom=0.10, wspace=0.14)
     finish(figure, "One kind of task at a time", "Percent less time with ours than with each "
            "rival, at 95% busy, no cache. Left of 0 means ours is slower. Scales differ.",
-           out / "by-type.png", 0.76)
+           out / "by-type.png", 0.71)
 
 
 def ranking(folder, out):
@@ -197,10 +196,10 @@ def scores(folder, out):
             (axes[0], "by_step", steps, steps),
             (axes[1], "by_subset", [k for k, _, _ in TYPES], ["Tool\ncalling", "Customer\nservice",
                                                               "Search"])):
-        for name, label, color, shift in (("gbt", "Trees", BLUE, -0.19),
-                                          ("gbt-text", "Trees + text", ORANGE, 0.19)):
+        for name, label, color, shift in (("gbt", "Trees", BLUE, -0.155),
+                                          ("gbt-text", "Trees + text", ORANGE, 0.155)):
             values = [data[by][f"remaining_service_s/{name}"][g]["kendall_tau_b"] for g in groups]
-            axis.bar([i + shift for i in range(len(groups))], values, width=0.35, color=color,
+            axis.bar([i + shift for i in range(len(groups))], values, width=0.28, color=color,
                      label=label)
         axis.set_xticks(range(len(groups)), labels)
         axis.tick_params(axis="x", colors=INK)
@@ -212,9 +211,9 @@ def scores(folder, out):
     axes[1].legend(loc="upper right", ncols=2)
     axes[0].set_ylim(0, 0.75)
     figure.subplots_adjust(left=0.06, right=0.985, bottom=0.15, wspace=0.06)
-    finish(figure, "How well the trees rank tasks by time left", "Kendall's tau on test tasks: "
-           "1 = perfect order, 0 = random. No cache. The step average scores near 0.",
-           out / "prediction-scores.png", 0.78)
+    finish(figure, "How well the trees rank tasks by time left", "Ranking score on test tasks: "
+           "1 = perfect order, 0 = random. No cache.",
+           out / "prediction-scores.png", 0.75)
 
 
 def tool_delay(folder, out):
@@ -247,7 +246,7 @@ def tool_delay(folder, out):
 
 
 def unseen(folder, out):
-    figure, axes = plt.subplots(1, 2, figsize=(11, 4.6), gridspec_kw={"width_ratios": [1, 1.6]})
+    figure, axes = plt.subplots(1, 2, figsize=(11, 5.2), gridspec_kw={"width_ratios": [1, 1.6]})
     full = json.loads((folder / "unseen-scores.json").read_text())
     sets = [("domains", "New customer-\nservice topics"), ("search", "Search")]
     for s, (name, color) in enumerate((("Trained on it", OTHER), ("Never saw it", OURS))):
@@ -261,12 +260,12 @@ def unseen(folder, out):
     axes[0].axhline(0, color=MUTED, lw=1)
     axes[0].set_xticks(range(len(sets)), [n for _, n in sets])
     axes[0].set_yticks([])
-    axes[0].margins(y=0.25)
+    axes[0].margins(y=0.15)
     axes[0].set_title("Ranking score (1 = perfect)", loc="left", fontsize=11, color=MUTED)
-    axes[0].legend(loc="upper left")
-    rivals = [("step:seen", "Ours, trained on it"), ("once:unseen", "Guess once"),
-              ("static:unseen", "Guess once, count down"), ("plas", "Agentix-style"),
-              ("ssjf", "SSJF, true lengths")]
+    axes[0].legend(loc="lower left", bbox_to_anchor=(-0.02, 1.07), ncols=2, fontsize=10)
+    rivals = [("step:seen", "Ours, trained on it"), ("fcfs", "First come, first served"),
+              ("once:unseen", "Guess once"), ("static:unseen", "Guess once, count down"),
+              ("plas", "Agentix-style"), ("ssjf", "SSJF, true lengths")]
     for (key, label), color, shift in zip(sets, (BLUE, ORANGE), (-0.14, 0.14)):
         rows = load(folder, f"unseen-{key}")
         for y, (rival, _) in enumerate(rivals):
@@ -279,9 +278,9 @@ def unseen(folder, out):
     axes[1].set_ylim(len(rivals) - 0.5, -0.5)
     axes[1].set_yticks(range(len(rivals)), [n for _, n in rivals])
     axes[1].xaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-    axes[1].set_title("Less time with ours (never saw it), 95% busy", loc="left", fontsize=11,
-                      color=MUTED)
-    axes[1].legend(loc="lower right", fontsize=10)
+    axes[1].set_title("Percent less time with ours (never saw it), 95% busy", loc="left",
+                      fontsize=11, color=MUTED)
+    axes[1].legend(loc="lower left", bbox_to_anchor=(-0.01, 1.07), ncols=2, fontsize=10)
     for axis in axes:
         axis.spines["left"].set_visible(False)
     axes[0].spines["bottom"].set_visible(False)
@@ -289,7 +288,7 @@ def unseen(folder, out):
     figure.subplots_adjust(left=0.03, right=0.985, bottom=0.13, wspace=0.48)
     finish(figure, "Kinds of tasks the predictor never saw in training",
            "No cache. Lines are 95% ranges. Right of 0 means ours is faster.", out / "unseen.png",
-           0.78)
+           0.69)
 
 
 def steps_left(folder, out):
@@ -302,6 +301,7 @@ def steps_left(folder, out):
     axis.grid(axis="y")
     axis.spines["left"].set_visible(False)
     axis.set_ylim(bottom=0)
+    axis.set_xticks(range(0, 20, 2))
     axis.set_xlabel("Steps done")
     axis.set_ylabel("Average steps left")
     axis.legend(loc="upper right")
