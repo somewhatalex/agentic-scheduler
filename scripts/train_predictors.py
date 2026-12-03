@@ -6,8 +6,8 @@ targets are predicted from the progress features listed in audit.json:
 
 * remaining_service_s   LLM service the program still needs, this call
                         included, under the simulator's timing model. It
-                        depends on --prefill-tps and --decode-tps, so pass the
-                        same values to simulate.py.
+                        depends on --prefill-tps, --decode-tps and
+                        --prefix-cache, so pass the same values to simulate.py.
 * remaining_tool_calls  Tool calls the program has yet to issue.
 
 Predictors, both fitted on log(1+y) using the train split only:
@@ -56,7 +56,7 @@ def median_call_s(predict, inputs):
     return statistics.median(times)
 
 
-def load_examples(processed, prefill_tps, decode_tps):
+def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False):
     """Return feature names and a dict of aligned arrays, one row per call."""
     import pyarrow.parquet as pq
 
@@ -67,7 +67,7 @@ def load_examples(processed, prefill_tps, decode_tps):
     for program in programs:
         left = 0.0
         for call in reversed(program["calls"]):
-            left += call_service_s(call, prefill_tps, decode_tps)
+            left += call_service_s(call, prefill_tps, decode_tps, prefix_cache)
             remaining[call["call_id"]] = left
     table = pq.read_table(processed / "examples.parquet", columns=[
         "call_id", "trajectory_id", "split", "request_message_index",
@@ -195,6 +195,8 @@ def main():
     parser.add_argument("output", help="new directory for predictions and metrics")
     parser.add_argument("--prefill-tps", type=float, default=5000.0)
     parser.add_argument("--decode-tps", type=float, default=50.0)
+    parser.add_argument("--prefix-cache", action="store_true",
+                        help="charge prefill only for context added since the program's previous call")
     parser.add_argument("--text-components", type=int, default=64,
                         help="SVD size for the request text in gbt-text; 0 skips it")
     parser.add_argument("--seed", type=int, default=585)
@@ -202,7 +204,8 @@ def main():
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
 
-    features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps)
+    features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps,
+                                   args.prefix_cache)
     data["features"] = features
     train, validation, test = (data["split"] == s for s in ("train", "validation", "test"))
     text = None

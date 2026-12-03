@@ -9,6 +9,9 @@ Every time in the output is a SIMULATION ESTIMATE. The dataset has no timing
 fields, so this script assumes:
 
 * LLM service per call = context_tokens / prefill_tps + output_tokens / decode_tps.
+  With --prefix-cache, a program's later calls are charged prefill only for the
+  context added since its previous call (the server is assumed to keep the
+  earlier context cached, however long the program waited in between).
   Output tokens are the recorded reasoning + content tokens plus an estimate
   for the serialized tool-call payload (characters / 4), which the recorded
   counts omit.
@@ -196,9 +199,11 @@ def load_programs(processed, *, split=None, subsets=None):
         interrupts = [roles[(pid, i)] for i in row["interrupt_message_indices"]]
         program = programs.setdefault(pid, {"program_id": pid, "subset": row["subset"],
                                             "split": row["split"], "calls": []})
+        previous = program["calls"][-1]["context_tokens"] if program["calls"] else 0
         program["calls"].append({
             "call_id": row["call_id"],
             "context_tokens": row["recorded_context_tokens"],
+            "new_context_tokens": max(0, row["recorded_context_tokens"] - previous),
             "output_tokens": row["recorded_output_tokens"]
                              + payload_chars.get((pid, row["prefix_end"]), 0) // 4,
             "tool_results": interrupts.count("tool"),
@@ -208,7 +213,7 @@ def load_programs(processed, *, split=None, subsets=None):
 
 
 def apply_timing(program, *, prefill_tps, decode_tps, tool_median_s, tool_sigma,
-                 user_think_s, ssjf_noise_sigma, seed, predictions=None):
+                 user_think_s, ssjf_noise_sigma, seed, predictions=None, prefix_cache=False):
     """Turn token facts into (wait_s, service_s, output_tokens, noisy_output_tokens,
     {predictor name: predicted remaining program service}).
 
@@ -225,7 +230,7 @@ def apply_timing(program, *, prefill_tps, decode_tps, tool_median_s, tool_sigma,
                     for _ in range(call["tool_results"])), default=0.0)
         if call["user_followup"]:
             wait += user_think_s
-        service = call_service_s(call, prefill_tps, decode_tps)
+        service = call_service_s(call, prefill_tps, decode_tps, prefix_cache)
         timed.append((wait, service, call["output_tokens"],
                       call["output_tokens"] * noise.lognormvariate(0.0, ssjf_noise_sigma),
                       {name: by_call[call["call_id"]]
@@ -233,8 +238,9 @@ def apply_timing(program, *, prefill_tps, decode_tps, tool_median_s, tool_sigma,
     return timed
 
 
-def call_service_s(call, prefill_tps, decode_tps):
-    return call["context_tokens"] / prefill_tps + call["output_tokens"] / decode_tps
+def call_service_s(call, prefill_tps, decode_tps, prefix_cache=False):
+    context = call["new_context_tokens" if prefix_cache else "context_tokens"]
+    return context / prefill_tps + call["output_tokens"] / decode_tps
 
 
 def write_predictions(path, columns, predict_s):
@@ -388,6 +394,8 @@ def main():
     parser.add_argument("--subsets", nargs="+")
     parser.add_argument("--prefill-tps", type=float, default=5000.0)
     parser.add_argument("--decode-tps", type=float, default=50.0)
+    parser.add_argument("--prefix-cache", action="store_true",
+                        help="charge prefill only for context added since the program's previous call")
     parser.add_argument("--tool-median-s", type=float, default=1.0)
     parser.add_argument("--tool-sigma", type=float, default=1.0)
     parser.add_argument("--user-think-s", type=float, default=0.0)
@@ -420,7 +428,7 @@ def main():
             program, prefill_tps=args.prefill_tps, decode_tps=args.decode_tps,
             tool_median_s=args.tool_median_s, tool_sigma=args.tool_sigma,
             user_think_s=args.user_think_s, ssjf_noise_sigma=args.ssjf_noise_sigma,
-            seed=args.seed, predictions=predictions)
+            seed=args.seed, predictions=predictions, prefix_cache=args.prefix_cache)
     results = run_experiment(pool, args)
 
     print(f"{len(pool)} complete programs available ({skipped} skipped for missing token counts); "

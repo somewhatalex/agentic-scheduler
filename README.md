@@ -164,6 +164,52 @@ sample. Trials reuse the same 2,769 test programs, so the ranges may be too
 narrow. The trees can tell the long search tasks apart by tool name, so part of
 the gain depends on the mix of subsets. SSJF is charged no prediction time.
 
+## Measured token speeds
+
+**These results use the old rules.** In the two result tables in this section, some
+policies could interrupt a running call, and prediction time was not counted. Do
+not compare them with the tables above. Rerun them once the final timing data is
+ready.
+
+The tables above assume 5,000 prefill and 50 decode tokens per second. On Dec 2
+we timed `Qwen/Qwen2.5-1.5B-Instruct` on a CloudLab `c240g5` node (one Tesla
+P100, 12 GB) with `scripts/profile_torch.py`: plain PyTorch 2.4 at half
+precision, no serving engine. vLLM does not run on the P100 (0.34 and 0.6.3
+both fail), so treat these as a lower bound on speed.
+
+| Requests at once | Prefill tokens/s per request | Decode tokens/s per request |
+| --- | --- | --- |
+| 1 | 1,771 | 19.3 |
+| 4 | 510 | 16.2 |
+| 8 | 275 | 15.0 |
+| 16 | 145 | 13.0 |
+
+The longest prompts ran out of memory at 8 and 16 at once, so those rows are
+fitted on shorter prompts. Rerunning the 8-slot simulation with the 8-at-once
+row (`--prefill-tps 275 --decode-tps 15`), predictors retrained to match, gives
+this mean response time in seconds on the same test programs:
+
+| Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Trees + text, every step | Perfect information |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| batch | 9264.1 | 8520.8 | 7391.9 | 6073.0 | 5575.4 | 5425.1 | 4444.8 |
+| 0.5 | 331.1 | 330.0 | 331.0 | 329.1 | 329.0 | 329.1 | 328.7 |
+| 0.8 | 415.4 | 403.0 | 401.3 | 384.8 | 384.3 | 381.8 | 375.5 |
+| 0.95 | 600.7 | 538.0 | 521.8 | 461.0 | 451.4 | 451.5 | 421.5 |
+
+At these speeds re-reading the context dominates each call. `--prefix-cache`
+(on both scripts) charges a program's later calls only for the context added
+since its previous call, which is 17% of all context tokens on the test split:
+
+| Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Trees + text, every step | Perfect information |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| batch | 6970.4 | 6439.9 | 4767.7 | 4411.1 | 4116.0 | 3980.4 | 3262.9 |
+| 0.5 | 199.8 | 199.6 | 199.7 | 198.9 | 199.0 | 199.1 | 198.8 |
+| 0.8 | 244.5 | 241.6 | 236.4 | 228.9 | 227.5 | 227.4 | 224.1 |
+| 0.95 | 399.9 | 379.1 | 319.8 | 293.7 | 282.7 | 282.1 | 262.0 |
+
+The ordering of the policies is the same in all three settings. The cache is
+assumed never to be evicted, and the 8-at-once speeds are applied at every load.
+
 ## Next steps
 
 - Report p95 slowdown for the predictors.
@@ -171,8 +217,8 @@ the gain depends on the mix of subsets. SSJF is charged no prediction time.
 - Add plain "predict once" (no countdown).
 - Train the BERT predictor from the proposal.
 - Train a per-call output-length predictor for a real SSJF baseline.
-- Measure prefill and decode speed on a GPU with `scripts/profile_llm.py`, then
-  retrain and rerun with the measured speeds.
+- Measure speeds with vLLM and `scripts/profile_llm.py` on a GPU it supports
+  (CloudLab `d7525` has an A30), then retrain and rerun.
 - Ingest more of the corpus; the CloudLab dataset has to be recreated first.
 
 ## More detail

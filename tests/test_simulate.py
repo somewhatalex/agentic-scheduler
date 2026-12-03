@@ -14,9 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import prepare_data  # noqa: E402
 import simulate as simulate_module  # noqa: E402
-from simulate import (check_versus, choose_policies, load_programs, mean_ci,  # noqa: E402
-                      parse_predictions, plas_thresholds, read_predictions,
-                      resolve_predict_s, run_experiment, simulate, write_predictions)
+from simulate import (call_service_s, check_versus, choose_policies,  # noqa: E402
+                      load_programs, mean_ci, parse_predictions, plas_thresholds,
+                      read_predictions, resolve_predict_s, run_experiment, simulate,
+                      write_predictions)
 
 
 def program(arrival, *calls):
@@ -248,6 +249,11 @@ class Simulate(unittest.TestCase):
     def test_slots_run_calls_concurrently(self):
         programs = [program(0.0, (0.0, 4.0)), program(0.0, (0.0, 4.0))]
         self.assertEqual(simulate(programs, "fcfs", 2), [4.0, 4.0])
+
+    def test_prefix_cache_charges_only_new_context(self):
+        call = {"context_tokens": 1000, "new_context_tokens": 200, "output_tokens": 50}
+        self.assertAlmostEqual(call_service_s(call, 100.0, 10.0), 15.0)
+        self.assertAlmostEqual(call_service_s(call, 100.0, 10.0, prefix_cache=True), 7.0)
 
     def test_thresholds_are_geometric(self):
         self.assertEqual(plas_thresholds(2.0, 2.0, 4), [2.0, 4.0, 8.0])
