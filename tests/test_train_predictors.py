@@ -6,7 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import numpy as np  # noqa: E402
 
-from train_predictors import fit_gbt, fit_step_mean, median_call_s  # noqa: E402
+from train_predictors import (breakdown, fit_gbt, fit_step_mean, median_call_s,  # noqa: E402
+                              step_group)
 
 try:
     import lightgbm  # noqa: F401
@@ -25,6 +26,28 @@ class PredictionTime(unittest.TestCase):
         import time
 
         self.assertGreaterEqual(median_call_s(lambda _: time.sleep(0.01), [1, 2, 3]), 0.009)
+
+
+class ScoresByGroup(unittest.TestCase):
+    def test_step_groups_count_from_one(self):
+        self.assertEqual([step_group(i) for i in (0, 1, 4, 5, 9, 10, 40)],
+                         ["1", "2", "5", "6-10", "6-10", "11+", "11+"])
+
+    def test_each_group_is_scored_on_its_own_examples(self):
+        truth = np.array([10.0, 20.0, 30.0, 1.0, 2.0])
+        predicted = np.array([11.0, 22.0, 33.0, 2.0, 1.0])
+        programs = np.array(["p", "q", "r", "p", "q"])
+        scores = breakdown(truth, predicted, programs, np.array(["x", "x", "x", "y", "y"]))
+        self.assertEqual({g: s["examples"] for g, s in scores.items()}, {"x": 3, "y": 2})
+        self.assertAlmostEqual(scores["x"]["mae"], 2.0)
+        self.assertAlmostEqual(scores["x"]["kendall_tau_b"], 1.0)
+        self.assertAlmostEqual(scores["y"]["kendall_tau_b"], -1.0)
+
+    def test_a_ranking_that_cannot_be_scored_is_none_not_nan(self):
+        # The step mean gives every task at one step the same guess.
+        scores = breakdown(np.array([1.0, 2.0]), np.array([5.0, 5.0]), np.array(["p", "q"]),
+                           np.array(["x", "x"]))
+        self.assertIsNone(scores["x"]["kendall_tau_b"])
 
 
 class OnePredictionMatchesTheTable(unittest.TestCase):

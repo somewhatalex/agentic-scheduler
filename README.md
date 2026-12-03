@@ -93,9 +93,8 @@ LLM call:
   features reduced to 64 numbers. The BERT model in the proposal is not trained yet.
 
 `simulate.py` then schedules by those predictions: the program with the least
-predicted remaining LLM time runs first, with the prediction either refreshed
-before **every step** (the proposed method) or made **once** at arrival and then
-counted down. No policy interrupts a running call.
+predicted remaining LLM time runs first. The prediction is refreshed before **every
+step** (the proposed method), made **once** at arrival, or made once and **counted down**. No policy interrupts a running call.
 The time each prediction takes is measured and added before the call joins the
 queue; it holds no server slot.
 
@@ -103,38 +102,36 @@ On a Mac, LightGBM needs OpenMP: run `brew install libomp` first.
 
 ### Results
 
-Simulated average time to finish a task, in seconds, at the measured speeds below (20
-trials of 500 test tasks, 8 slots, no prefix cache). SSJF knows the true reply lengths.
+Simulated average time to finish a task, in seconds, with the **real data mix** at the
+measured speeds below (20 trials of 500 test tasks, 8 slots, no prefix cache). SSJF is a
+stand-in: one version knows the true reply lengths, and the other adds made-up errors.
 
-| Load | FCFS | Agentix-style | SSJF | Trees, once | **Trees, every step (ours)** | Trees + text, every step | Perfect guesses |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| All at once | 9,203.9 | 8,323.0 | 7,527.7 | 6,000.0 | 5,515.3 | 5,336.7 | 4,418.7 |
-| 80% busy | 421.9 | 404.8 | 404.2 | 391.9 | 391.4 | 390.3 | 383.7 |
-| 90% busy | 524.6 | 476.1 | 463.0 | 435.7 | 433.7 | 428.7 | 412.4 |
-| 95% busy | 695.3 | 598.4 | 562.1 | 515.1 | 504.7 | 500.4 | 466.8 |
+| Load | FCFS | Agentix-style | SSJF, true lengths | SSJF, made-up errors | Trees, once | Trees, once + countdown | **Trees, every step (ours)** | Trees + text, every step | Perfect guesses |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| All at once | 5,559.7 | 5,200.2 | 4,871.3 | 5,138.0 | 5,331.6 | 5,338.0 | 3,996.6 | 3,798.0 | 2,941.2 |
+| 80% busy | 255.7 | 239.2 | 239.3 | 243.9 | 245.3 | 251.7 | 234.7 | 234.7 | 230.1 |
+| 90% busy | 325.0 | 276.4 | 275.9 | 286.6 | 286.5 | 296.3 | 264.3 | 263.7 | 250.8 |
+| 95% busy | 377.9 | 302.8 | 300.8 | 315.2 | 327.9 | 341.4 | 284.2 | 282.0 | 263.6 |
 
 Trees that guess every step (ours) against each rival (negative is faster):
 
-| Load | Against Agentix-style | Against guessing once | Against SSJF |
-| --- | --- | --- | --- |
-| All at once | -2,807.7 ± 73.2 s (-33.7%) | -484.7 ± 72.4 s (-8.1%) | -2,012.4 ± 94.0 s (-26.7%) |
-| 80% busy | -13.5 ± 5.5 s (-3.3%) | -0.5 ± 1.2 s (-0.1%) | -12.9 ± 4.5 s (-3.2%) |
-| 90% busy | -42.5 ± 20.0 s (-8.9%) | -2.0 ± 1.9 s (-0.5%) | -29.3 ± 7.5 s (-6.3%) |
-| 95% busy | -93.7 ± 31.9 s (-15.7%) | -10.5 ± 6.6 s (-2.0%) | -57.4 ± 12.8 s (-10.2%) |
+| Load | Agentix-style | Guess once | Guess once + countdown | SSJF, true lengths | SSJF, made-up errors |
+| --- | --- | --- | --- | --- | --- |
+| All at once | -1,203.6 ± 20.7 s (-23.1%) | -1,335.0 ± 108.6 s (-25.0%) | -1,341.3 ± 109.8 s (-25.1%) | -874.7 ± 71.4 s (-18.0%) | -1,141.4 ± 63.5 s (-22.2%) |
+| 80% busy | -4.5 ± 1.4 s (-1.9%) | -10.5 ± 4.6 s (-4.3%) | -17.0 ± 6.6 s (-6.7%) | -4.5 ± 2.3 s (-1.9%) | -9.2 ± 3.9 s (-3.8%) |
+| 90% busy | -12.2 ± 4.0 s (-4.4%) | -22.2 ± 6.5 s (-7.8%) | -32.0 ± 8.7 s (-10.8%) | -11.7 ± 3.8 s (-4.2%) | -22.3 ± 7.0 s (-7.8%) |
+| 95% busy | -18.6 ± 6.4 s (-6.1%) | -43.7 ± 22.2 s (-13.3%) | -57.2 ± 22.3 s (-16.8%) | -16.6 ± 8.1 s (-5.5%) | -31.1 ± 12.9 s (-9.9%) |
 
-- **Guessing every step beats guessing once,** mostly when the server is very busy. At
-  80% busy it is too close to call.
-- **The lead over SSJF depends on the prefix cache.** At 95% busy it is 10.2% without the
-  cache and 1.9% with it.
-- **Agentix-style uses a first cutoff tuned on validation tasks** (4 s, not the default 2 s).
-- **For the slowest tasks (p95),** ours beats Agentix-style at every load but is mixed
-  against SSJF.
+- **Guessing every step beats guessing once:** 13.3% less time at 95% busy, and
+  16.8% against guessing once and counting down.
+- **Against countdown, almost all of the gain comes from tool-calling tasks** (71% of the
+  real mix).
+- **SSJF with true lengths beats ours when all tasks are customer service.**
+- **The lead over SSJF is smaller with the prefix cache:** 2.5% at 95% busy.
+- **Agentix-style uses a first cutoff tuned on validation tasks** (32 s, not the default 2 s).
 
-Ranking score (Kendall tau) for remaining time at these speeds: 0.14 for the step mean,
-0.56 for the trees, and 0.59 for trees + text.
-
-[docs/results.md](docs/results.md) has the cache results, the slowest tasks, the cutoff
-choice, the limits, and the commands to reproduce everything.
+[docs/results.md](docs/results.md) has the cache, each task type, the slowest tasks,
+prediction scores by step and type, the limits, and the commands to reproduce everything.
 
 ## Measured token speeds
 
@@ -159,12 +156,9 @@ tokens to 9.6 at 4,096); the table gives the median.
 
 ## Next steps
 
-- Report p95 slowdown for the predictors.
-- Test with the real data mix (about 1% search).
-- Break down prediction error per step and on held-out domains.
-- Add plain "predict once" (no countdown).
-- Train the BERT predictor from the proposal.
-- Train a per-call output-length predictor for a real SSJF baseline.
+- Test on held-out domains and held-out search tasks.
+- Try other tool delays, and use real ones if we can get them.
+- Skipped for now: the BERT predictor and a trained SSJF. Say so in the report.
 - Measure speeds with vLLM and `scripts/profile_llm.py` on a GPU it supports
   (CloudLab `d7525` has an A30), then retrain and rerun.
 - Ingest more of the corpus; the CloudLab dataset has to be recreated first.

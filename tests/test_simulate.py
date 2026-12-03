@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import prepare_data  # noqa: E402
 import simulate as simulate_module  # noqa: E402
 from simulate import (call_service_s, check_versus, choose_policies,  # noqa: E402
-                      load_programs, mean_ci, parse_predictions, plas_thresholds,
-                      read_predictions, resolve_predict_s, run_experiment, simulate,
-                      write_predictions)
+                      choose_programs, load_programs, mean_ci, parse_mix,
+                      parse_predictions, plas_thresholds, read_predictions, ready_tau,
+                      resolve_predict_s, run_experiment, simulate, write_predictions)
 
 
 def program(arrival, *calls):
@@ -38,7 +38,8 @@ class Simulate(unittest.TestCase):
         # B arrives while A runs, and every rule but FCFS would rank B first.
         a = program(0.0, (0.0, 5.0, 50, 50, {"m": 5.0}))
         b = program(1.0, (0.0, 1.0, 10, 10, {"m": 1.0}))
-        for policy in ("fcfs", "plas", "ssjf", "ssjf-noisy", "step:m", "static:m", "oracle"):
+        for policy in ("fcfs", "plas", "ssjf", "ssjf-noisy", "step:m", "static:m", "once:m",
+                       "oracle"):
             with self.subTest(policy):
                 self.assertEqual(simulate([a, b], policy, 1, [0.5]), [5.0, 6.0])
 
@@ -111,6 +112,102 @@ class Simulate(unittest.TestCase):
         # With the refreshed prediction (0.5), A's second call goes first.
         self.assertEqual(simulate([a, b], "step:m", 1), [2.0, 5.0])
 
+    def test_once_policy_never_updates_the_first_prediction(self):
+        # A is predicted at 4 and has run 3 s when B (predicted 2) and C (2.5) are waiting.
+        # Counting down leaves A at 1, so A's last call would go before B and C.
+        # The plain prediction still says 4, so both go before A.
+        a = program(0.0, (0.0, 3.0, 0, 0, {"m": 4.0}), (0.0, 1.0, 0, 0, {"m": 1.0}))
+        b = program(1.0, (0.0, 2.0, 0, 0, {"m": 2.0}))
+        c = program(1.0, (0.0, 2.0, 0, 0, {"m": 2.5}))
+        self.assertEqual(simulate([a, b, c], "once:m", 1), [8.0, 5.0, 7.0])
+        self.assertEqual(simulate([a, b, c], "static:m", 1), [4.0, 6.0, 8.0])
+
+    def test_once_pays_for_one_prediction(self):
+        programs = [program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}), (2.0, 1.0, 0, 0, {"m": 1.0}))]
+        self.assertAlmostEqual(simulate(programs, "once:m", 1, predict_s={"m": 0.5})[0], 4.5)
+
+    def test_observer_sees_each_real_choice_and_every_rule_s_ranking(self):
+        # One slot. At 0, A, B, and C wait: a choice. A runs to 3 and waits 10 s.
+        # At 3, B and C wait: a choice. At 5, only C waits: no choice.
+        a = program(0.0, (0.0, 3.0, 30, 30, {"m": 9.0}), (10.0, 1.0, 10, 10, {"m": 1.0}))
+        b = program(0.0, (0.0, 2.0, 20, 20, {"m": 5.0}))
+        c = program(0.0, (0.0, 1.0, 10, 10, {"m": 7.0}))
+        seen = []
+        finish = simulate([a, b, c], "fcfs", 1, [2.5], observe=lambda waiting, rank: seen.append(
+            (sorted(waiting), [rank("oracle", p) for p in sorted(waiting)],
+             [rank("once:m", p) for p in sorted(waiting)])))
+        self.assertEqual(seen, [([0, 1, 2], [4.0, 2.0, 1.0], [9.0, 5.0, 7.0]),
+                                ([1, 2], [2.0, 1.0], [5.0, 7.0])])
+        self.assertEqual(finish, simulate([a, b, c], "fcfs", 1, [2.5]))  # observing changes nothing
+
+    def test_observer_leaves_out_running_calls_and_full_servers(self):
+        # Two slots. A (10 s) and B (1 s) start at 0 with nothing waiting. C, D, and E
+        # arrive at 0.5 while both slots are full: no choice. At 1, B's slot must pick
+        # among C, D, and E while A still runs. At 2 and 3, fewer are waiting.
+        programs = [program(0.0, (0.0, 10.0)), program(0.0, (0.0, 1.0)),
+                    *(program(0.5, (0.0, 1.0)) for _ in range(3))]
+        seen = []
+        simulate(programs, "fcfs", 2, observe=lambda waiting, rank: seen.append(sorted(waiting)))
+        self.assertEqual(seen, [[2, 3, 4], [3, 4]])
+
+    def test_ready_tau_uses_fcfs_waiting_lines_and_every_nth_choice(self):
+        # FCFS offers {A, B, C}, where m is right on 2 of 3 pairs (tau 1/3), and then
+        # {B, C}, where m is backwards (tau -1). Another policy would offer other lines.
+        programs = [program(0.0, (0.0, 3.0, 3, 3, {"m": 3.0})),
+                    program(0.0, (0.0, 2.0, 2, 2, {"m": 1.0})),
+                    program(0.0, (0.0, 1.0, 1, 1, {"m": 2.0}))]
+        self.assertAlmostEqual(ready_tau(programs, ["fcfs", "step:m"], 1, [], 1)["step:m"], -1 / 3)
+        self.assertAlmostEqual(ready_tau(programs, ["fcfs", "step:m"], 1, [], 2)["step:m"], 1 / 3)
+
+    def test_ready_tau_scores_each_rule_on_the_same_waiting_lines(self):
+        pool = [program(0.0, (0.0, float(s), s, s, {"good": float(s), "bad": -float(s)}))
+                for s in (9, 1, 5, 3)]
+        args = Namespace(loads=["batch"], policies=["fcfs", "plas", "ssjf", "step:good", "step:bad",
+                                                    "oracle"],
+                         trials=2, programs=4, slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0,
+                         plas_levels=8, predict_s={}, versus=[], mix=None, ready_tau=1)
+        tau = {row["policy"]: row["ready_tau"] for row in run_experiment(pool, args)}
+        for policy, expected in {"ssjf": 1.0, "step:good": 1.0, "oracle": 1.0, "step:bad": -1.0,
+                                 "plas": 0.0}.items():  # plas sees no difference, so no order
+            with self.subTest(policy):
+                self.assertAlmostEqual(tau[policy], expected)
+        self.assertIsNone(tau["fcfs"])  # FCFS ranks by waiting time, not by work
+
+    def test_mix_sets_how_many_tasks_come_from_each_type(self):
+        pool = [{"subset": s, "calls": [], "id": (s, i)} for s in "ab" for i in range(30)]
+        chosen = choose_programs(random.Random(1), pool, 20, {"a": 1, "b": 3})
+        self.assertEqual([sum(p["subset"] == s for p in chosen) for s in "ab"], [5, 15])
+        self.assertEqual(len({p["id"] for p in chosen}), 20)
+        self.assertEqual(chosen, choose_programs(random.Random(1), pool, 20, {"a": 1, "b": 3}))
+        self.assertNotEqual([p["subset"] for p in chosen], ["a"] * 5 + ["b"] * 15)  # shuffled
+
+    def test_mix_counts_always_add_up(self):
+        pool = [{"subset": s, "calls": []} for s in "abc" for _ in range(10)]
+        for count in (1, 7, 10):
+            chosen = choose_programs(random.Random(1), pool, count, {"a": 1, "b": 1, "c": 1})
+            self.assertEqual(len(chosen), count)
+
+    def test_mix_fails_clearly_when_a_type_runs_out_or_is_unknown(self):
+        pool = [{"subset": "a", "calls": []}] * 5
+        for mix in ({"a": 1, "b": 1}, {"b": 1}, {"a": 1000, "b": 1}):  # the last rounds b to 0
+            with self.subTest(mix), self.assertRaises(SystemExit):
+                choose_programs(random.Random(1), pool, 4, mix)
+        with self.assertRaises(SystemExit):
+            choose_programs(random.Random(1), pool, 6, {"a": 1})
+
+    def test_without_a_mix_tasks_are_drawn_from_the_whole_pool(self):
+        pool = [{"subset": "a", "calls": [], "id": i} for i in range(10)]
+        self.assertEqual(choose_programs(random.Random(3), pool, 4, None),
+                         random.Random(3).sample(pool, 4))
+
+    def test_mix_needs_a_name_and_a_positive_share(self):
+        self.assertEqual(parse_mix(["a=1", "b=2.5"]), {"a": 1.0, "b": 2.5})
+        self.assertIsNone(parse_mix([]))
+        for items in (["a"], ["=1"], ["a=x"], ["a=0"], ["a=-1"], ["a=nan"], ["a=inf"],
+                      ["a=1", "a=2"]):
+            with self.subTest(items), self.assertRaises(SystemExit):
+                parse_mix(items)
+
     def test_prediction_time_is_charged_every_step_or_once(self):
         programs = [program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}), (2.0, 1.0, 0, 0, {"m": 1.0}))]
         cost = {"m": 0.5}
@@ -153,7 +250,7 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3)]
         args = Namespace(loads=["batch"], policies=["fcfs", "ssjf", "oracle"], trials=2,
                          programs=4, slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0,
-                         plas_levels=8, predict_s={}, versus=["fcfs", "ssjf"])
+                         plas_levels=8, predict_s={}, versus=["fcfs", "ssjf"], mix=None, ready_tau=0)
         rows = {row["policy"]: row for row in run_experiment(pool, args)}
         self.assertEqual({p: set(row["versus"]) for p, row in rows.items()},
                          {"fcfs": {"ssjf"}, "ssjf": {"fcfs"}, "oracle": {"fcfs", "ssjf"}})
@@ -175,10 +272,10 @@ class Simulate(unittest.TestCase):
 
     def test_each_policy_runs_once_even_if_listed_twice(self):
         self.assertEqual(choose_policies(["fcfs", "step:m", "fcfs"], ["m"]),
-                         ["fcfs", "step:m", "static:m"])
+                         ["fcfs", "step:m", "static:m", "once:m"])
 
     def test_policies_must_exist(self):
-        for policies in (["nope"], ["step:m"], ["step:"], ["once:m"]):
+        for policies in (["nope"], ["step:m"], ["step:"], ["once:m"], ["once:"]):
             with self.subTest(policies), self.assertRaises(SystemExit):
                 choose_policies(policies, [])
 
@@ -192,7 +289,7 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3, 7, 2)]
         args = Namespace(loads=["batch"], policies=["fcfs", "ssjf"], trials=4, programs=3,
                          slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
-                         predict_s={}, versus=["fcfs"])
+                         predict_s={}, versus=["fcfs"], mix=None, ready_tau=0)
         row = run_experiment(pool, args)[1]
         differences = []
         for trial in range(4):
@@ -207,7 +304,7 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, 1.0, 0, 0, {"m": 1.0}))]
         args = Namespace(loads=["batch"], policies=["step:m"], trials=1, programs=1, slots=1,
                          seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
-                         predict_s={"m": 4.0}, versus=[])
+                         predict_s={"m": 4.0}, versus=[], mix=None, ready_tau=0)
         self.assertAlmostEqual(run_experiment(pool, args)[0]["mean_response_s"], 5.0)
 
     def test_command_line_charges_the_given_prediction_time(self):

@@ -24,13 +24,15 @@ The time one prediction takes is measured on one row at a time from the test
 split: the median of up to 200, on one CPU thread for the trees. For gbt-text
 it includes TF-IDF and SVD. Building the progress features is not timed.
 
-The output directory gets metrics.json and, per predictor, a Parquet file of
-remaining-service predictions for every call, which simulate.py reads with
---predictions NAME=FILE, each with its measured time. Only test-split predictions are out of sample.
+The output directory gets metrics.json (test-split scores overall, by step, and
+by subset) and, per predictor, a Parquet file of remaining-service predictions
+for every call, which simulate.py reads with --predictions NAME=FILE, each with
+its measured time. Only test-split predictions are out of sample.
 """
 
 import argparse
 import json
+import math
 import statistics
 import sys
 import time
@@ -70,7 +72,7 @@ def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False):
             left += call_service_s(call, prefill_tps, decode_tps, prefix_cache)
             remaining[call["call_id"]] = left
     table = pq.read_table(processed / "examples.parquet", columns=[
-        "call_id", "trajectory_id", "split", "request_message_index",
+        "call_id", "trajectory_id", "split", "subset", "request_message_index",
         "y_program_remaining_tool_calls", *features])
     rows = [row for row in table.to_pylist() if row["call_id"] in remaining]
     if len(rows) != len(remaining):
@@ -80,6 +82,7 @@ def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False):
         "program": np.array([row["trajectory_id"] for row in rows]),
         "request": [(row["trajectory_id"], row["request_message_index"]) for row in rows],
         "split": np.array([row["split"] for row in rows]),
+        "subset": np.array([row["subset"] for row in rows]),
         "remaining_service_s": np.array([remaining[row["call_id"]] for row in rows]),
         "remaining_tool_calls": np.array(
             [row["y_program_remaining_tool_calls"] for row in rows], dtype=float),
@@ -189,6 +192,24 @@ def evaluate(truth, predicted, programs):
     }
 
 
+def step_group(index):
+    """Name the group of a zero-based step index: 1 to 5 alone, then 6-10 and 11+."""
+    return str(index + 1) if index < 5 else "6-10" if index < 10 else "11+"
+
+
+def breakdown(truth, predicted, programs, groups):
+    """Score each group of examples on its own. A ranking score that is undefined,
+    because every truth or every prediction in the group is equal, becomes None."""
+    scores = {}
+    for group in np.unique(groups):
+        keep = groups == group
+        scores[str(group)] = {"examples": int(keep.sum()),
+                              **evaluate(truth[keep], predicted[keep], programs[keep])}
+        if math.isnan(scores[str(group)]["kendall_tau_b"]):
+            scores[str(group)]["kendall_tau_b"] = None
+    return scores
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("processed", help="schema-version-2 ingestion output directory")
@@ -215,7 +236,10 @@ def main():
     timed_rows = np.random.default_rng(args.seed).permutation(np.flatnonzero(test))[:200].tolist()
     report = {"settings": vars(args), "features": features,
               "examples": {s: int((data["split"] == s).sum()) for s in ("train", "validation", "test")},
-              "test_programs": int(len(set(data["program"][test]))), "metrics": {}, "predict_s": {}}
+              "test_programs": int(len(set(data["program"][test]))), "metrics": {},
+              "by_step": {}, "by_subset": {}, "predict_s": {}}
+    steps = data["X"][:, features.index("program_step_index")]
+    groups = {"by_step": np.array([step_group(int(i)) for i in steps]), "by_subset": data["subset"]}
     print(f"examples: {report['examples']}; test programs: {report['test_programs']}\n")
     print(f"{'target':>21} {'predictor':>10} {'MAE':>8} {'RMSLE':>7} {'Kendall tau':>12}")
     for target in TARGETS:
@@ -231,6 +255,9 @@ def main():
         for name, predicted in predictions.items():
             metrics = evaluate(data[target][test], predicted[test], data["program"][test])
             report["metrics"][f"{target}/{name}"] = metrics
+            for by, group in groups.items():
+                report[by][f"{target}/{name}"] = breakdown(
+                    data[target][test], predicted[test], data["program"][test], group[test])
             print(f"{target:>21} {name:>10} {metrics['mae']:>8.2f} {metrics['rmsle']:>7.3f} "
                   f"{metrics['kendall_tau_b']:>12.3f}")
             if target == "remaining_service_s":

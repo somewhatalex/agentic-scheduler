@@ -12,9 +12,12 @@ The answer must count the time spent predicting.
 
 - **Built:** data processing; the simulator and baselines; three predictors
   (average by step, boosted trees, trees + text); our scheduler; "predict once,
-  then count down"; prediction time; and perfect information without interrupting.
-- **Not built:** BERT, real SSJF, plain "predict once," scores by step, and tests
-  on unseen data.
+  then count down"; plain "predict once"; the real data mix; scores by step, data type,
+  and waiting line; prediction time; and perfect information without interrupting.
+- **Not built:** tests on unseen data, other tool delays, and the full dataset.
+- **Skipped for now (Dec 2 decision):** BERT and a trained SSJF. We use two stand-in SSJFs.
+  The proposal promised BERT, and the milestone report promised a BERT-based SSJF, so the
+  report must say they were not done.
 - **Outside the proposal:** trees + text uses word counts. It does not replace BERT.
 
 ## Approach
@@ -49,12 +52,12 @@ the dataset has saved tool answers, not working tools.
 | --- | --- | --- |
 | Done | **Merge PR #1 and PR #2.** | On `main` |
 | Done | **Merge the fair-comparison branch and the measured speeds (PR #3 to #5).** | On `main` |
-| Dec 2-3 | **Get a random sample:** all 5,968 search tasks, plus 20,000 from each other file. | About 4,200 complete test tasks (estimate) |
+| Not planned | **Get a random sample.** A spot check found the first 12,000 rows of each file similar to the rest, so we keep them. | 2,769 test tasks |
 | Done | **Make the labels:** model time left and tool calls left, at every step. | Time left at step 1 equals the simulator's total model time |
-| Done; retrain on the new sample | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
-| Part done: by step and by data type are left | **Score them:** mean absolute error, RMSLE, and Kendall's tau-b among ready tasks. Average within a task first. | One table, by step and by data type |
-| Part done: plain predict once is left | **Add three schedulers:** ours, predict once, and predict once then count down. Add perfect information without interrupting. | Small hand-checked tests pass |
-| Dec 6-7, again on the new sample | **Run everything:** all at once, and 80%, 90%, and 95% busy; 20 or more trials. Include prediction time. | Results with paired 95% ranges |
+| Done | **Train two predictors:** average by step, and boosted trees. Use log(1+y); use Huber loss for the trees. | Both run on validation data; time per guess is saved |
+| Done | **Score them:** mean absolute error, RMSLE, and Kendall's tau-b among ready tasks. Average within a task first. | One table, by step and by data type |
+| Done | **Add three schedulers:** ours, predict once, and predict once then count down. Add perfect information without interrupting. | Small hand-checked tests pass |
+| Done with the current sample and the real mix | **Run everything:** all at once, and 80%, 90%, and 95% busy; 20 or more trials. Include prediction time. | Results with paired 95% ranges |
 | Dec 8 | **Finish the poster.** | Poster is ready |
 
 Pick test tasks at random, in the dataset's real mix (71% tool calling, 28%
@@ -67,7 +70,7 @@ Agentix-style, at 95% busy and all at once.
 
 1. **Measure model speed.** Done on an old GPU, and the results are rerun. A newer GPU
    with real serving software would be better.
-2. **Train BERT** for our predictor, and for a real SSJF baseline.
+2. **BERT and a trained SSJF:** skipped for now. Say so in the report.
 3. **Test on unseen data:** hold out customer-service domains, then all of search.
 4. **Use better tool delays:** sample them from measured agent traces, as the
    proposal says. Then try other values.
@@ -93,17 +96,18 @@ of its rule and say so.
 
 ## What we know so far
 
-These are simulated, at the measured speeds, without the prefix cache. Full tables are in
+These are simulated, with the real data mix, at the measured speeds, without the prefix cache. Full tables are in
 [results.md](results.md).
 
-- **Guessing every step beats guessing once:** -484.7 ± 72.4 s (-8.1%) all at
-  once and -10.5 ± 6.6 s (-2.0%) at 95% busy. At 80% busy it is too close to call.
-- **Ours beats Agentix-style,** even after we tuned its cutoffs:
-  -93.7 ± 31.9 s (-15.7%) at 95% busy.
-- **The slowest tasks are mixed against SSJF.** Ours beats Agentix-style there at every load.
-- **The lead over SSJF depends on the cache:** 10.2% at 95% busy without it, 1.9% with it.
-  The proposal does not mention the cache. We show both.
-- **Prediction time is tiny for trees.** BERT still has to be measured.
+- **Guessing every step beats guessing once:** -43.7 ± 22.2 s (-13.3%) at 95% busy, and
+  -57.2 ± 22.3 s (-16.8%) against guessing once and counting down.
+- **Against countdown, almost all of the gain comes from tool-calling tasks.** For customer
+  service and search alone, it is 0.5% or less.
+- **Ours beats Agentix-style,** with tuned cutoffs: -18.6 ± 6.4 s (-6.1%) at 95% busy.
+- **SSJF is close.** With true lengths, ours is 5.5% faster at 95% busy, and 2.5%
+  with the cache. SSJF wins when all tasks are customer service.
+- **Our old sample hid the gain.** It had 20% search tasks, and the real dataset has about 1%.
+- **Prediction time is tiny for trees.** BERT is skipped for now.
 - **The milestone report needs two fixes.** Perfect information could interrupt for free,
   and SSJF kept its slot when a task's next step was ready at once.
 - **Tool delays are still guesses.** The new timing data has only model speeds.
@@ -114,7 +118,7 @@ These are simulated, at the measured speeds, without the prefix cache. Full tabl
 | --- | --- |
 | Predictions are poor | Report it. Finding that updates do not help is still an answer |
 | No GPU arrives | Use Mac speeds, and say what they cannot prove |
-| BERT is too slow to train | Use a smaller version or fewer tasks, and say so |
+| No trained SSJF or BERT | Use the stand-ins, and say so |
 | Time runs out | Finish the poster minimum first |
 
 ## Still to decide
