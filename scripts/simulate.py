@@ -18,17 +18,16 @@ fields, so this script assumes:
 * Each slot serves one call at full speed; batching slowdown is not modelled.
 * A tool batch waits for the slowest of its results; each result's latency is
   lognormal. A follow-up user message waits a constant think time.
-* External waits release the slot. Preemption is free (no KV-cache cost).
+* External waits release the slot. No policy interrupts a running call.
 
 Policies:
 
 * fcfs    Call-level first-come, first-served, the usual serving default.
 * plas    Agentix-style program-level attained service: calls are ranked by
           the LLM service their whole program has received, discretized into
-          queue levels with geometric thresholds, FCFS within a level, and
-          preemption when a running call crosses into a lower level. This is
-          our reading of the paper's rule, not the Agentix runtime, and it has
-          no anti-starvation promotion.
+          queue levels with geometric thresholds, FCFS within a level. This is
+          our reading of the paper's rule, not the Agentix runtime: it never
+          interrupts a running call and has no anti-starvation promotion.
 * ssjf    SSJF-style (Qiu et al., AIOps '24): the waiting call with the shortest
           predicted output runs first, without preemption and without looking
           at its program. No trained predictor exists yet, so the prediction is
@@ -42,8 +41,10 @@ Policies:
           every call of the program and counts down while that call runs.
 * static:NAME  The same predictor used once: only the prediction made before
           the program's first call, counting down with attained service.
-* oracle  Shortest remaining program service with perfect information. A
-          reference for the same slot model, not a global optimum.
+          Both wait for the predictor (see --predict-latency): step before every
+          call, static before the first. Waiting for it holds no slot.
+* oracle  Shortest remaining program service with perfect information, under
+          the same slot rule as step:NAME. A reference, not a global optimum.
 """
 
 import argparse
@@ -68,7 +69,7 @@ def plas_thresholds(base_s, ratio, levels):
     return [base_s * ratio ** i for i in range(levels - 1)]
 
 
-def simulate(programs, policy, slots, thresholds=()):
+def simulate(programs, policy, slots, thresholds=(), *, predict_s=None):
     """Run one policy and return each program's finish time.
 
     `programs` is a list of dicts with `arrival` (seconds) and `calls`, a list
@@ -78,10 +79,17 @@ def simulate(programs, policy, slots, thresholds=()):
     item 3 for `ssjf-noisy`. `step:NAME` and `static:NAME` read tuple item 4, a
     dict from predictor name to the predicted remaining program service in
     seconds, made before that call.
+
+    A call is ranked only while it waits: no policy interrupts a running call.
+
+    `predict_s` maps a predictor name to the seconds one prediction takes. It
+    delays a call from joining the queue and holds no slot: before every call
+    for `step:NAME`, before the first call only for `static:NAME`.
     """
     mode, _, predictor = policy.partition(":")
     if policy not in POLICIES and not (mode in ("step", "static") and predictor):
         raise ValueError(f"unknown policy: {policy}")
+    predict_cost = (predict_s or {}).get(predictor, 0.0)
     count = len(programs)
     index = [0] * count          # current call
     remaining = [0.0] * count    # service left in the current call
@@ -93,29 +101,31 @@ def simulate(programs, policy, slots, thresholds=()):
     for pid, program in enumerate(programs):
         if not program["calls"]:
             raise ValueError("a program needs at least one call")
-        heapq.heappush(pending, (program["arrival"] + program["calls"][0][0], pid))
+        heapq.heappush(pending, (program["arrival"] + program["calls"][0][0] + predict_cost, pid))
     active, running, now = set(), [], 0.0
-    holding = set()              # programs holding a slot, for non-preemptive policies
+    holding = set()              # programs holding a slot
 
     def level(pid):
         return bisect.bisect_right(thresholds, attained[pid] + EPS)
 
-    def key(pid):
+    def rank(pid):
+        call = programs[pid]["calls"][index[pid]]
         if policy == "fcfs":
-            return (ready_at[pid], pid)
+            return 0.0
         if policy == "plas":
-            return (level(pid), ready_at[pid], pid)
+            return level(pid)
         if policy in PREDICTION_FIELD:
-            predicted = programs[pid]["calls"][index[pid]][PREDICTION_FIELD[policy]]
-            return (pid not in holding, predicted, ready_at[pid], pid)
+            return call[PREDICTION_FIELD[policy]]
         if mode == "step":
-            call = programs[pid]["calls"][index[pid]]
-            used = call[1] - remaining[pid]
-            return (max(call[4][predictor] - used, 0.0), ready_at[pid], pid)
+            return call[4][predictor]
         if mode == "static":
-            first = programs[pid]["calls"][0][4][predictor]
-            return (max(first - attained[pid], 0.0), ready_at[pid], pid)
-        return (remaining[pid] + future[pid], ready_at[pid], pid)
+            return max(programs[pid]["calls"][0][4][predictor] - attained[pid], 0.0)
+        return remaining[pid] + future[pid]
+
+    def key(pid):  # running calls keep their slots; waiting calls are ranked
+        if pid in holding:
+            return (0, 0.0, 0.0, pid)
+        return (1, rank(pid), ready_at[pid], pid)
 
     while pending or active:
         step = math.inf
@@ -123,8 +133,6 @@ def simulate(programs, policy, slots, thresholds=()):
             step = pending[0][0] - now
         for pid in running:
             step = min(step, remaining[pid])
-            if policy == "plas" and level(pid) < len(thresholds):
-                step = min(step, thresholds[level(pid)] - attained[pid])
         step = max(step, 0.0)
         now += step
         for pid in running:
@@ -132,12 +140,14 @@ def simulate(programs, policy, slots, thresholds=()):
             attained[pid] += step
         for pid in [p for p in running if remaining[p] <= EPS]:
             active.discard(pid)
+            holding.discard(pid)  # its next call must compete for a slot again
             index[pid] += 1
             calls = programs[pid]["calls"]
             if index[pid] == len(calls):
                 finish[pid] = now
             else:
-                heapq.heappush(pending, (now + calls[index[pid]][0], pid))
+                cost = predict_cost if mode == "step" else 0.0
+                heapq.heappush(pending, (now + calls[index[pid]][0] + cost, pid))
         while pending and pending[0][0] <= now + EPS:
             _, pid = heapq.heappop(pending)
             service = programs[pid]["calls"][index[pid]][1]
@@ -233,13 +243,48 @@ def call_service_s(call, prefill_tps, decode_tps, prefix_cache=False):
     return context / prefill_tps + call["output_tokens"] / decode_tps
 
 
+def write_predictions(path, columns, predict_s):
+    """Write a predictions table that records the seconds one prediction took."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    pq.write_table(pa.table(columns).replace_schema_metadata({"predict_s": repr(predict_s)}), path)
+
+
 def read_predictions(path):
-    """Read {call_id: predicted remaining program service in seconds}."""
+    """Read ({call_id: predicted remaining program service in seconds}, seconds
+    one prediction took or None if the file does not record it)."""
     import pyarrow.parquet as pq
 
     table = pq.read_table(path, columns=["call_id", "pred_remaining_service_s"])
-    return dict(zip(table["call_id"].to_pylist(),
-                    table["pred_remaining_service_s"].to_pylist()))
+    measured = (table.schema.metadata or {}).get(b"predict_s")
+    return (dict(zip(table["call_id"].to_pylist(),
+                     table["pred_remaining_service_s"].to_pylist())),
+            None if measured is None else float(measured))
+
+
+def resolve_predict_s(measured, overrides):
+    """Apply NAME=SECONDS overrides to the measured seconds per prediction."""
+    resolved = dict(measured)
+    for item in overrides:
+        name, _, text = item.partition("=")
+        if name not in resolved:
+            raise SystemExit(f"--predict-latency {item}: no predictions named {name!r}")
+        try:
+            seconds = float(text)
+        except ValueError:
+            seconds = math.nan
+        if not (math.isfinite(seconds) and seconds >= 0):
+            raise SystemExit(f"--predict-latency {item}: needs a number of seconds, 0 or more")
+        resolved[name] = seconds
+    for name, seconds in resolved.items():
+        if seconds is not None and not (math.isfinite(seconds) and seconds >= 0):
+            raise SystemExit(f"predictions {name!r} record an impossible prediction time: "
+                             f"{seconds}")
+        if seconds is None:
+            raise SystemExit(f"predictions {name!r} record no prediction time; rerun "
+                             f"train_predictors.py or pass --predict-latency {name}=SECONDS")
+    return resolved
 
 
 def percentile(values, q):
@@ -254,6 +299,39 @@ def mean_ci(values):
     df = len(values) - 1
     t = T95.get(df) or T95[max(k for k in T95 if k <= df)]
     return mean, t * statistics.stdev(values) / math.sqrt(len(values))
+
+
+def parse_predictions(items):
+    """Turn NAME=FILE items into {name: file}."""
+    files = {}
+    for item in items:
+        name, _, path = item.partition("=")
+        if not name or not path:
+            raise SystemExit(f"--predictions {item}: needs NAME=FILE")
+        if name in files:
+            raise SystemExit(f"--predictions {item}: the name {name!r} is used twice")
+        files[name] = path
+    return files
+
+
+def choose_policies(policies, predictors):
+    """Add step:NAME and static:NAME for each predictor and drop repeats, which
+    would pair the wrong trials."""
+    added = [f"{mode}:{name}" for name in predictors for mode in ("step", "static")]
+    for policy in policies:
+        if policy not in POLICIES and policy not in added:
+            raise SystemExit(f"--policies {policy}: unknown policy, or no --predictions for it")
+    return list(dict.fromkeys([*policies, *added]))
+
+
+def check_versus(versus, policies):
+    """Return the policies to compare with: by default FCFS, if it is being run."""
+    if versus is None:
+        return ["fcfs"] if "fcfs" in policies else []
+    for policy in versus:
+        if policy not in policies:
+            raise SystemExit(f"--versus {policy}: that policy is not being run")
+    return versus
 
 
 def run_experiment(pool, args):
@@ -272,7 +350,8 @@ def run_experiment(pool, args):
                 programs.append({"arrival": clock, "calls": program["calls"]})
             alone = [sum(c[0] + c[1] for c in p["calls"]) for p in programs]
             for policy in args.policies:
-                finish = simulate(programs, policy, args.slots, thresholds)
+                finish = simulate(programs, policy, args.slots, thresholds,
+                                  predict_s=args.predict_s)
                 response = [f - p["arrival"] for f, p in zip(finish, programs)]
                 per_trial[policy].append({
                     "mean_response_s": statistics.fmean(response),
@@ -283,10 +362,13 @@ def run_experiment(pool, args):
             row = {"load": load, "policy": policy, "trials": args.trials}
             for metric in ("mean_response_s", "p95_response_s", "p95_slowdown"):
                 row[metric] = statistics.fmean(t[metric] for t in per_trial[policy])
-            if policy != "fcfs" and "fcfs" in per_trial:
-                diffs = [t["mean_response_s"] - b["mean_response_s"]
-                         for t, b in zip(per_trial[policy], per_trial["fcfs"])]
-                row["mean_response_vs_fcfs_s"], row["vs_fcfs_ci95_s"] = mean_ci(diffs)
+            row["versus"] = {}
+            for other in args.versus:
+                if other != policy:
+                    diffs = [t["mean_response_s"] - b["mean_response_s"]
+                             for t, b in zip(per_trial[policy], per_trial[other])]
+                    mean, ci = mean_ci(diffs)
+                    row["versus"][other] = {"mean_s": mean, "ci95_s": ci}
             results.append(row)
     return results
 
@@ -300,6 +382,9 @@ def main():
     parser.add_argument("--predictions", nargs="+", default=[], metavar="NAME=FILE",
                         help="predictions written by train_predictors.py; adds the "
                              "step:NAME and static:NAME policies. Use with --split test.")
+    parser.add_argument("--predict-latency", nargs="+", default=[], metavar="NAME=SECONDS",
+                        help="seconds one prediction takes, replacing the time measured "
+                             "by train_predictors.py")
     parser.add_argument("--loads", nargs="+", default=["batch", "0.5", "0.8", "0.95"],
                         help="'batch' (all arrive at 0) or an offered LLM load in (0, 1)")
     parser.add_argument("--programs", type=int, default=500, help="programs per trial")
@@ -316,6 +401,9 @@ def main():
     parser.add_argument("--user-think-s", type=float, default=0.0)
     parser.add_argument("--ssjf-noise-sigma", type=float, default=1.0,
                         help="sigma of the lognormal error on ssjf-noisy predictions")
+    parser.add_argument("--versus", nargs="+", metavar="POLICY",
+                        help="report each policy's paired difference in mean response "
+                             "time from these policies (default: fcfs)")
     parser.add_argument("--plas-base-s", type=float, default=2.0,
                         help="attained service at which a program leaves the top queue")
     parser.add_argument("--plas-ratio", type=float, default=2.0)
@@ -325,11 +413,13 @@ def main():
     if args.output and Path(args.output).exists():
         raise SystemExit(f"{args.output} already exists")
 
-    predictions = {}
-    for item in args.predictions:
-        name, _, path = item.partition("=")
-        predictions[name] = read_predictions(path)
-        args.policies += [f"step:{name}", f"static:{name}"]
+    files = parse_predictions(args.predictions)
+    args.policies = choose_policies(args.policies, files)
+    predictions, measured = {}, {}
+    for name, path in files.items():
+        predictions[name], measured[name] = read_predictions(path)
+    args.versus = check_versus(args.versus, args.policies)
+    args.predict_s = resolve_predict_s(measured, args.predict_latency)
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)
     if not pool:
         raise SystemExit("no complete programs matched")
@@ -345,15 +435,20 @@ def main():
           f"{min(args.programs, len(pool))} per trial, {args.trials} trials, {args.slots} slots")
     print("Simulation estimates under assumed timing; see --help.\n")
     print(f"{'load':>6} {'policy':>16} {'mean resp s':>12} {'p95 resp s':>11} "
-          f"{'p95 slowdown':>13} {'vs fcfs s (95% CI)':>22}")
+          f"{'p95 slowdown':>13}"
+          + "".join(f" {'vs ' + other + ' s (95% CI)':>28}" for other in args.versus))
     for row in results:
         versus = ""
-        if "mean_response_vs_fcfs_s" in row:
-            versus = f"{row['mean_response_vs_fcfs_s']:+.1f}"
-            if row["vs_fcfs_ci95_s"] is not None:
-                versus += f" ± {row['vs_fcfs_ci95_s']:.1f}"
+        for other in args.versus:
+            cell = ""
+            if other in row["versus"]:
+                difference = row["versus"][other]
+                cell = f"{difference['mean_s']:+.1f}"
+                if difference["ci95_s"] is not None:
+                    cell += f" ± {difference['ci95_s']:.1f}"
+            versus += f" {cell:>28}"
         print(f"{row['load']:>6} {row['policy']:>16} {row['mean_response_s']:>12.1f} "
-              f"{row['p95_response_s']:>11.1f} {row['p95_slowdown']:>13.1f} {versus:>22}")
+              f"{row['p95_response_s']:>11.1f} {row['p95_slowdown']:>13.1f}{versus}")
     if args.output:
         Path(args.output).parent.mkdir(parents=True, exist_ok=True)
         Path(args.output).write_text(json.dumps(

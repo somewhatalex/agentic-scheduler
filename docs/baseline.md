@@ -49,14 +49,13 @@ Our version (`--policies plas`) discretizes attained service into queue levels:
 
 - Thresholds are 2 s, doubling, with 8 levels (2, 4, 8, ... 128 s).
 - A lower level always runs before a higher one; within a level, calls run FCFS.
-- A running call that crosses a threshold drops a level and can be preempted by
-  a waiting call from a lower level.
+- A call is ranked only while it waits. A running call is never interrupted.
 - Attained service carries over between a program's calls, across tool waits
   and user turns.
 
 This is **our reading of the paper's rule, not the Agentix runtime**. We chose
-the thresholds ourselves, there is no anti-starvation rule, and preemption costs
-nothing. Nemotron conversations are serial, so the paper's multi-threaded
+the thresholds ourselves, there is no anti-starvation rule, and it never
+interrupts a running call. Nemotron conversations are serial, so the paper's multi-threaded
 variant (ATLAS) does not apply; see [agentix.md](agentix.md).
 
 ### SSJF-style
@@ -85,7 +84,8 @@ Nemotron calls; see [gpu-session.md](gpu-session.md).
 ### Perfect information (reference only)
 
 `oracle` runs the program with the least remaining LLM service first, using the
-recorded future. No real scheduler can do this. It shows how much room a
+recorded future. It waits for a free slot, like our scheduler. No real scheduler
+can do this. It shows how much room a
 remaining-work predictor has under the same slot model; it is not a global
 optimum, because tool waits are ignored in the ranking.
 
@@ -98,44 +98,50 @@ at time 0.
 | Load | Policy | Mean response (s) | p95 response (s) | p95 slowdown | Mean vs FCFS (s, 95% CI) |
 | --- | --- | --- | --- | --- | --- |
 | batch | FCFS | 2429.7 | 4249.7 | 105.2 | |
-| batch | Agentix-style | 2235.9 | 4170.5 | 63.6 | -193.8 ± 59.8 |
-| batch | SSJF (perfect length) | 1729.3 | 3889.6 | 75.5 | -700.4 ± 140.0 |
-| batch | SSJF (noisy) | 1912.8 | 4016.8 | 111.3 | -516.9 ± 84.4 |
-| batch | *Perfect information* | 1172.1 | 3623.5 | 17.7 | -1257.6 ± 106.4 |
+| batch | Agentix-style | 2247.0 | 4167.3 | 85.4 | -182.7 ± 37.3 |
+| batch | SSJF (perfect length) | 1736.8 | 3872.3 | 70.9 | -692.9 ± 140.3 |
+| batch | SSJF (noisy) | 1939.1 | 3996.1 | 104.0 | -490.6 ± 84.2 |
+| batch | *Perfect information* | 1176.3 | 3634.8 | 17.8 | -1253.3 ± 106.2 |
 | 0.5 | FCFS | 80.8 | 223.2 | 1.1 | |
-| 0.5 | Agentix-style | 80.9 | 232.0 | 1.0 | +0.1 ± 0.2 |
-| 0.5 | SSJF (perfect length) | 80.6 | 224.9 | 1.1 | -0.1 ± 0.2 |
-| 0.5 | SSJF (noisy) | 80.7 | 225.0 | 1.1 | -0.1 ± 0.1 |
-| 0.5 | *Perfect information* | 80.3 | 226.2 | 1.0 | -0.5 ± 0.6 |
+| 0.5 | Agentix-style | 80.8 | 226.2 | 1.1 | -0.0 ± 0.2 |
+| 0.5 | SSJF (perfect length) | 80.7 | 224.8 | 1.1 | -0.1 ± 0.1 |
+| 0.5 | SSJF (noisy) | 80.7 | 225.3 | 1.1 | -0.1 ± 0.0 |
+| 0.5 | *Perfect information* | 80.5 | 224.2 | 1.1 | -0.3 ± 0.3 |
 | 0.8 | FCFS | 89.4 | 245.1 | 2.0 | |
-| 0.8 | Agentix-style | 89.2 | 281.2 | 1.5 | -0.2 ± 1.3 |
-| 0.8 | SSJF (perfect length) | 86.8 | 242.3 | 1.6 | -2.6 ± 2.2 |
-| 0.8 | SSJF (noisy) | 87.5 | 238.6 | 1.6 | -2.0 ± 1.9 |
-| 0.8 | *Perfect information* | 83.2 | 241.0 | 1.2 | -6.2 ± 3.9 |
+| 0.8 | Agentix-style | 88.8 | 257.1 | 1.5 | -0.6 ± 0.5 |
+| 0.8 | SSJF (perfect length) | 86.9 | 239.2 | 1.6 | -2.6 ± 2.3 |
+| 0.8 | SSJF (noisy) | 87.8 | 241.6 | 1.7 | -1.6 ± 1.8 |
+| 0.8 | *Perfect information* | 85.0 | 239.7 | 1.4 | -4.4 ± 3.0 |
 | 0.95 | FCFS | 157.9 | 419.1 | 5.0 | |
-| 0.95 | Agentix-style | 157.2 | 700.3 | 3.5 | -0.7 ± 9.3 |
-| 0.95 | SSJF (perfect length) | 127.3 | 398.3 | 2.7 | -30.6 ± 27.1 |
-| 0.95 | SSJF (noisy) | 143.7 | 451.0 | 4.2 | -14.2 ± 7.9 |
-| 0.95 | *Perfect information* | 105.1 | 334.5 | 1.7 | -52.8 ± 42.8 |
+| 0.95 | Agentix-style | 153.8 | 599.7 | 3.3 | -4.0 ± 6.7 |
+| 0.95 | SSJF (perfect length) | 126.1 | 396.8 | 2.8 | -31.7 ± 32.3 |
+| 0.95 | SSJF (noisy) | 140.0 | 453.0 | 4.0 | -17.9 ± 14.0 |
+| 0.95 | *Perfect information* | 112.2 | 339.5 | 1.9 | -45.6 ± 38.3 |
+
+**Changed on Dec 2:** no policy interrupts a running call any more. Before, the
+Agentix-style and perfect-information policies could, at no cost. A finished call
+also used to keep its slot if the program's next call was ready at once, so that
+call was never ranked again. Numbers written before Dec 2 (such as the milestone
+report's) use the old rules.
 
 ### Findings
 
 - With everything arriving at once, the Agentix-style policy cuts mean response
-  time by about 8% against FCFS (2429.7 s to 2235.9 s). Under streaming arrivals
-  at loads 0.5 to 0.95, the difference in mean response time is within the
-  confidence interval.
-- It lowers p95 slowdown at every load, so short programs wait less, but long
-  programs wait more: p95 response time rises from 419.1 s to 700.3 s at load 0.95.
+  time by about 8% against FCFS (2429.7 s to 2247.0 s). Under streaming arrivals it
+  changes little: -0.6 ± 0.5 s at load 0.8, and within the confidence interval at
+  0.5 and 0.95.
+- It lowers p95 slowdown in batch and at loads 0.8 and 0.95, but long programs wait
+  more: p95 response time rises from 419.1 s to 599.7 s at load 0.95.
 - Perfect-length SSJF cuts mean response time by about 29% in batch (to
-  1729.3 s) and noisy SSJF by about 21% (to 1912.8 s), both more than the
-  Agentix-style policy. Under streaming arrivals SSJF's gain is outside the
-  confidence interval only at loads 0.8 and 0.95, and it is small at 0.8.
-- Noise costs SSJF about a quarter of its batch gain and about half of its gain
-  at load 0.95, and noisy SSJF's p95 slowdown in batch (111.3) is worse than
-  FCFS (105.2). These SSJF numbers use recorded lengths, so a trained predictor
-  can only do as well as or worse than the perfect-length rows.
-- Perfect information cuts mean response time by about half in batch and a third
-  at load 0.95. That gap is the room a remaining-work predictor has.
+  1736.8 s) and noisy SSJF by about 20% (to 1939.1 s), both more than the
+  Agentix-style policy. Under streaming arrivals, perfect-length SSJF's gain is
+  outside the confidence interval only at load 0.8, where it is small. At load
+  0.95 it is large but uncertain (-31.7 ± 32.3 s).
+- Noise costs SSJF about 29% of its batch gain and about 44% of its gain at load
+  0.95. These SSJF numbers use recorded lengths, so a trained predictor is
+  expected to do no better than the perfect-length rows.
+- Perfect information cuts mean response time by about 52% in batch and 29% at
+  load 0.95. That gap is the room a remaining-work predictor has.
 
 ## Assumptions behind the numbers
 
@@ -149,7 +155,7 @@ at time 0.
 - **User think time:** 0 s. A follow-up user message arrives immediately.
 - **Server:** 8 slots, each serving one call at full speed. Batching slowdown is
   not modelled.
-- **Preemption:** free. No KV-cache eviction or recomputation cost.
+- **Preemption:** none. No policy interrupts a running call.
 - **Sampling:** 5 trials of 500 programs drawn from the pool, seed 585.
 - **Policy:** thresholds of 2 s, doubling, 8 levels; no anti-starvation rule.
 - **SSJF:** ranks by recorded output length; the noisy version multiplies it by
