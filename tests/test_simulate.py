@@ -335,6 +335,11 @@ class Simulate(unittest.TestCase):
 
             free, slow = run()[1], run("--predict-latency", "m=100")[1]
             self.assertGreaterEqual(step(slow) - step(free), 100.0)
+            first = load_programs(folder / "processed")[0][0]["program_id"]
+            (folder / "only.txt").write_text(first + "\n")
+            self.assertEqual(run("--only", str(folder / "only.txt"))[1]["programs_available"], 1)
+            (folder / "none.txt").write_text("nothing\n")
+            self.assertIsNone(run("--only", str(folder / "none.txt"))[1])
             done, result = run("--versus", "plas")
             self.assertIsNone(result)
             self.assertIn("not being run", done.stderr)

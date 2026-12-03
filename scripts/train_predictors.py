@@ -28,6 +28,11 @@ The output directory gets metrics.json (test-split scores overall, by step, and
 by subset) and, per predictor, a Parquet file of remaining-service predictions
 for every call, which simulate.py reads with --predictions NAME=FILE, each with
 its measured time. Only test-split predictions are out of sample.
+
+--hold-out-subsets and --hold-out-domains keep whole task types or domains out of
+training and validation, to test on kinds of tasks the predictor never saw. Their
+test tasks are scored apart in metrics.json and listed in
+held_out_test_programs.txt, which simulate.py reads with --only.
 """
 
 import argparse
@@ -58,7 +63,30 @@ def median_call_s(predict, inputs):
     return statistics.median(times)
 
 
-def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False):
+def choose_domains(domains, share, seed):
+    """Pick this share of the distinct domains at random (the same ones each time)."""
+    names = sorted({d for d in domains if d is not None})
+    order = np.random.default_rng(seed).permutation(len(names))
+    return sorted(names[i] for i in order[:round(share * len(names))])
+
+
+def hold_out(split, subset, domains, held_subsets, held_domains):
+    """Take whole subsets or domains out of training and validation.
+
+    Returns a new split array, where held-out train and validation rows become
+    "held-out", and a mask of every held-out row (its test rows stay "test")."""
+    unknown = set(held_subsets) - set(subset.tolist())
+    if unknown:
+        raise SystemExit(f"--hold-out-subsets: no such subset: {', '.join(sorted(unknown))}")
+    held_domains = set(held_domains)
+    held = np.isin(subset, list(held_subsets)) | np.array([d in held_domains for d in domains])
+    new = split.astype(object)
+    new[held & (split != "test")] = "held-out"
+    return new.astype(str), held
+
+
+def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False, *,
+                  hold_out_subsets=(), hold_out_domains=0.0, seed=585):
     """Return feature names and a dict of aligned arrays, one row per call."""
     import pyarrow.parquet as pq
 
@@ -87,6 +115,14 @@ def load_examples(processed, prefill_tps, decode_tps, prefix_cache=False):
         "remaining_tool_calls": np.array(
             [row["y_program_remaining_tool_calls"] for row in rows], dtype=float),
     }
+    trajectories = pq.read_table(processed / "trajectories.parquet",
+                                 columns=["trajectory_id", "domain"])
+    domain_of = dict(zip(trajectories["trajectory_id"].to_pylist(),
+                         trajectories["domain"].to_pylist()))
+    domains = [domain_of[program] for program in data["program"].tolist()]
+    data["held_domains"] = choose_domains(domains, hold_out_domains, seed)
+    data["split"], data["held"] = hold_out(data["split"], data["subset"], domains,
+                                           hold_out_subsets, data["held_domains"])
     train = data["split"] == "train"
     tools = sorted({row["last_tool_name"] for row, keep in zip(rows, train)
                     if keep and row["last_tool_name"] is not None})
@@ -220,13 +256,20 @@ def main():
                         help="charge prefill only for context added since the program's previous call")
     parser.add_argument("--text-components", type=int, default=64,
                         help="SVD size for the request text in gbt-text; 0 skips it")
+    parser.add_argument("--hold-out-subsets", nargs="+", default=[], metavar="SUBSET",
+                        help="do not train on these subsets; score them on the test split")
+    parser.add_argument("--hold-out-domains", type=float, default=0.0, metavar="SHARE",
+                        help="do not train on this share of the customer-service domains")
     parser.add_argument("--seed", type=int, default=585)
     args = parser.parse_args()
+    if not 0 <= args.hold_out_domains < 1:
+        raise SystemExit("--hold-out-domains: needs a share from 0 up to 1")
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=False)
 
     features, data = load_examples(args.processed, args.prefill_tps, args.decode_tps,
-                                   args.prefix_cache)
+                                   args.prefix_cache, hold_out_subsets=args.hold_out_subsets,
+                                   hold_out_domains=args.hold_out_domains, seed=args.seed)
     data["features"] = features
     train, validation, test = (data["split"] == s for s in ("train", "validation", "test"))
     text = None
@@ -238,6 +281,14 @@ def main():
               "examples": {s: int((data["split"] == s).sum()) for s in ("train", "validation", "test")},
               "test_programs": int(len(set(data["program"][test]))), "metrics": {},
               "by_step": {}, "by_subset": {}, "predict_s": {}}
+    held = test & data["held"]
+    if args.hold_out_subsets or args.hold_out_domains:
+        if not held.any():
+            raise SystemExit("nothing is left to test on the held-out tasks")
+        report["held_out"] = {"domains": data["held_domains"], "metrics": {},
+                              "test_programs": int(len(set(data["program"][held])))}
+        (output / "held_out_test_programs.txt").write_text(
+            "\n".join(sorted(set(data["program"][held].tolist()))) + "\n")
     steps = data["X"][:, features.index("program_step_index")]
     groups = {"by_step": np.array([step_group(int(i)) for i in steps]), "by_subset": data["subset"]}
     print(f"examples: {report['examples']}; test programs: {report['test_programs']}\n")
@@ -255,6 +306,9 @@ def main():
         for name, predicted in predictions.items():
             metrics = evaluate(data[target][test], predicted[test], data["program"][test])
             report["metrics"][f"{target}/{name}"] = metrics
+            if "held_out" in report:
+                report["held_out"]["metrics"][f"{target}/{name}"] = evaluate(
+                    data[target][held], predicted[held], data["program"][held])
             for by, group in groups.items():
                 report[by][f"{target}/{name}"] = breakdown(
                     data[target][test], predicted[test], data["program"][test], group[test])

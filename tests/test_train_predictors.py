@@ -6,8 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import numpy as np  # noqa: E402
 
-from train_predictors import (breakdown, fit_gbt, fit_step_mean, median_call_s,  # noqa: E402
-                              step_group)
+from train_predictors import (breakdown, choose_domains, fit_gbt, fit_step_mean,  # noqa: E402
+                              hold_out, median_call_s, step_group)
 
 try:
     import lightgbm  # noqa: F401
@@ -48,6 +48,44 @@ class ScoresByGroup(unittest.TestCase):
         scores = breakdown(np.array([1.0, 2.0]), np.array([5.0, 5.0]), np.array(["p", "q"]),
                            np.array(["x", "x"]))
         self.assertIsNone(scores["x"]["kendall_tau_b"])
+
+
+class HoldOut(unittest.TestCase):
+    ROWS = [("search", None, "train"), ("search", None, "test"), ("cs", "a", "train"),
+            ("cs", "b", "train"), ("cs", "b", "validation"), ("cs", "b", "test"),
+            ("tools", None, "train"), ("tools", None, "test")]
+
+    def check(self, subsets, domains, dropped, scored):
+        split = np.array([r[2] for r in self.ROWS])
+        new, held = hold_out(split, np.array([r[0] for r in self.ROWS]),
+                             [r[1] for r in self.ROWS], subsets, domains)
+        self.assertEqual([i for i, s in enumerate(new) if s == "held-out"], dropped)
+        self.assertEqual(list(np.flatnonzero(held & (new == "test"))), scored)
+        kept = [i for i in range(len(split)) if i not in dropped]
+        self.assertEqual(list(new[kept]), list(split[kept]))
+        self.assertEqual(list(split), [r[2] for r in self.ROWS])  # the input is not changed
+
+    def test_a_held_out_type_is_never_trained_on_but_is_still_tested(self):
+        self.check(["search"], [], [0], [1])
+
+    def test_held_out_domains_leave_training_and_validation(self):
+        self.check([], ["b"], [3, 4], [5])
+
+    def test_nothing_is_held_out_by_default(self):
+        self.check([], [], [], [])
+
+    def test_an_unknown_type_fails_clearly(self):
+        with self.assertRaises(SystemExit):
+            hold_out(np.array(["train"]), np.array(["cs"]), ["a"], ["serach"], [])
+
+    def test_domains_are_chosen_at_random_but_the_same_each_time(self):
+        domains = [f"d{i}" for i in range(50)] * 3 + [None]
+        chosen = choose_domains(domains, 0.2, 7)
+        self.assertEqual(len(chosen), 10)
+        self.assertEqual(chosen, choose_domains(list(reversed(domains)), 0.2, 7))
+        self.assertNotEqual(chosen, choose_domains(domains, 0.2, 8))
+        self.assertNotIn(None, chosen)
+        self.assertEqual(choose_domains(domains, 0.0, 7), [])
 
 
 class OnePredictionMatchesTheTable(unittest.TestCase):

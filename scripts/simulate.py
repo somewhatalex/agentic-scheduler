@@ -486,6 +486,8 @@ def main():
                              "(Kendall's tau-b) at every Nth choice; 0 skips it")
     parser.add_argument("--split", choices=["train", "validation", "test"])
     parser.add_argument("--subsets", nargs="+")
+    parser.add_argument("--only", metavar="FILE",
+                        help="use only the programs whose ids are in this file, one per line")
     parser.add_argument("--prefill-tps", type=float, default=5000.0)
     parser.add_argument("--decode-tps", type=float, default=50.0)
     parser.add_argument("--prefix-cache", action="store_true",
@@ -518,6 +520,9 @@ def main():
     if args.ready_tau < 0:
         raise SystemExit("--ready-tau: needs 0 or more")
     pool, skipped = load_programs(args.processed, split=args.split, subsets=args.subsets)
+    if args.only:
+        ids = set(Path(args.only).read_text().split())
+        pool = [program for program in pool if program["program_id"] in ids]
     if not pool:
         raise SystemExit("no complete programs matched")
     for program in pool:
