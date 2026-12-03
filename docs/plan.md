@@ -36,8 +36,8 @@ the dataset has saved tool answers, not working tools.
 1. **One task is one whole conversation.** This matches the simulator.
 2. **"Time left" means model time left.** Leave out time in line and time in tools.
    Use the simulator's own timing formula, including its estimate for tool-call text.
-3. **Never interrupt a running step.** Our scheduler picks only when a slot is free.
-   Compare it to perfect information *without* interrupting (table below).
+3. **Never interrupt a running step.** This goes for every scheduler. Each one picks
+   only when a slot is free.
 4. **Split before cutting.** A task is in only one of train, validation, or test.
 5. **Schedule test tasks only.** Every scheduler gets the same tasks, arrivals,
    and tool delays.
@@ -99,10 +99,10 @@ README.
 - **Guessing every step beats guessing once:** -79.5 ± 14.9 s (-6.2%) all at
   once, and -3.7 ± 1.7 s (-3.6%) at 95% busy. At 80% busy it is
   about 0.3%.
-- **Ours beats Agentix-style:** -618.0 ± 10.0 s (-33.9%) all at once, and -21.3 ± 8.0 s (-17.4%) at 95%
-  busy.
+- **Ours beats Agentix-style:** -629.3 ± 13.7 s (-34.3%) all at once, and
+  -21.6 ± 7.7 s (-17.5%) at 95% busy.
 - **The slowest tasks are less clear:** at 95% busy, our p95 time is 348 s. That
-  beats Agentix-style (609 s) but not perfect SSJF (335 s).
+  beats Agentix-style (515 s) but not perfect SSJF (335 s).
 - **Perfect SSJF is close to us when busy:** ours is 1.8% faster at 95% busy, tied
   at 90%, and 13.3% faster all at once.
 - **Prediction time is tiny for trees** (0.055 ms). BERT still has to be measured.

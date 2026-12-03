@@ -33,19 +33,24 @@ class Simulate(unittest.TestCase):
         programs = [program(0.0, (0.0, 10.0)), program(1.0, (0.0, 1.0))]
         self.assertEqual(simulate(programs, "fcfs", 1), [10.0, 11.0])
 
-    def test_plas_preempts_a_program_that_left_the_top_queue(self):
-        programs = [program(0.0, (0.0, 10.0)), program(1.0, (0.0, 0.4))]
-        # The long program crosses the 0.5 s threshold before the short one arrives.
-        finish = simulate(programs, "plas", 1, [0.5])
-        self.assertAlmostEqual(finish[1], 1.4)
-        self.assertAlmostEqual(finish[0], 10.4)
+    def test_no_policy_interrupts_a_running_call(self):
+        # B arrives while A runs, and every rule but FCFS would rank B first.
+        a = program(0.0, (0.0, 5.0, 50, 50, {"m": 5.0}))
+        b = program(1.0, (0.0, 1.0, 10, 10, {"m": 1.0}))
+        for policy in ("fcfs", "plas", "ssjf", "ssjf-noisy", "step:m", "static:m", "oracle"):
+            with self.subTest(policy):
+                self.assertEqual(simulate([a, b], policy, 1, [0.5]), [5.0, 6.0])
+
+    def test_plas_runs_the_program_with_less_service_when_a_slot_frees(self):
+        # A has used 3 s when it returns at 4, so B (no service yet) goes first.
+        programs = [program(0.0, (0.0, 3.0), (1.0, 1.0)), program(3.0, (0.0, 2.0)),
+                    program(3.5, (0.0, 1.0))]
+        self.assertEqual(simulate(programs, "plas", 1, [2.5]), [7.0, 5.0, 6.0])
 
     def test_plas_is_fcfs_within_a_queue_level(self):
-        # The newcomer also crosses 0.5 s, then waits behind the earlier program.
-        programs = [program(0.0, (0.0, 10.0)), program(1.0, (0.0, 1.0))]
-        finish = simulate(programs, "plas", 1, [0.5])
-        self.assertAlmostEqual(finish[0], 10.5)
-        self.assertAlmostEqual(finish[1], 11.0)
+        # Both are in the lowest-service level, so the one ready first runs first.
+        programs = [program(0.0, (0.0, 1.0)), program(0.2, (0.0, 2.0)), program(0.1, (0.0, 2.0))]
+        self.assertEqual(simulate(programs, "plas", 1, [0.5]), [1.0, 5.0, 3.0])
 
     def test_plas_counts_service_across_calls_of_a_program(self):
         # A's second call is short, but A has already used 3 s, so newcomer B goes first.
@@ -105,15 +110,6 @@ class Simulate(unittest.TestCase):
         # With the refreshed prediction (0.5), A's second call goes first.
         self.assertEqual(simulate([a, b], "step:m", 1), [2.0, 5.0])
 
-    def test_prediction_policies_interrupt_only_when_asked(self):
-        # B arrives while A runs and has less work left.
-        a = program(0.0, (0.0, 5.0, 0, 0, {"m": 5.0}))
-        b = program(1.0, (0.0, 1.0, 0, 0, {"m": 1.0}))
-        for policy in ("step:m", "static:m", "oracle"):
-            with self.subTest(policy):
-                self.assertEqual(simulate([a, b], policy, 1), [5.0, 6.0])
-                self.assertEqual(simulate([a, b], policy, 1, preempt=True), [6.0, 2.0])
-
     def test_prediction_time_is_charged_every_step_or_once(self):
         programs = [program(0.0, (0.0, 1.0, 0, 0, {"m": 2.0}), (2.0, 1.0, 0, 0, {"m": 1.0}))]
         cost = {"m": 0.5}
@@ -156,7 +152,7 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3)]
         args = Namespace(loads=["batch"], policies=["fcfs", "ssjf", "oracle"], trials=2,
                          programs=4, slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0,
-                         plas_levels=8, preempt=False, predict_s={}, versus=["fcfs", "ssjf"])
+                         plas_levels=8, predict_s={}, versus=["fcfs", "ssjf"])
         rows = {row["policy"]: row for row in run_experiment(pool, args)}
         self.assertEqual({p: set(row["versus"]) for p, row in rows.items()},
                          {"fcfs": {"ssjf"}, "ssjf": {"fcfs"}, "oracle": {"fcfs", "ssjf"}})
@@ -195,7 +191,7 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, float(s), s, s)) for s in (9, 1, 5, 3, 7, 2)]
         args = Namespace(loads=["batch"], policies=["fcfs", "ssjf"], trials=4, programs=3,
                          slots=1, seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
-                         preempt=False, predict_s={}, versus=["fcfs"])
+                         predict_s={}, versus=["fcfs"])
         row = run_experiment(pool, args)[1]
         differences = []
         for trial in range(4):
@@ -210,19 +206,8 @@ class Simulate(unittest.TestCase):
         pool = [program(0.0, (0.0, 1.0, 0, 0, {"m": 1.0}))]
         args = Namespace(loads=["batch"], policies=["step:m"], trials=1, programs=1, slots=1,
                          seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
-                         preempt=False, predict_s={"m": 4.0}, versus=[])
+                         predict_s={"m": 4.0}, versus=[])
         self.assertAlmostEqual(run_experiment(pool, args)[0]["mean_response_s"], 5.0)
-
-    def test_experiment_interrupts_only_with_preempt(self):
-        pool = [program(0.0, (0.0, 5.0, 0, 0, {"m": 5.0}), (0.0, 5.0, 0, 0, {"m": 5.0})),
-                program(0.0, (3.0, 1.0, 0, 0, {"m": 1.0}))]
-        means = []
-        for preempt in (False, True):
-            args = Namespace(loads=["batch"], policies=["step:m"], trials=1, programs=2, slots=1,
-                             seed=1, plas_base_s=2.0, plas_ratio=2.0, plas_levels=8,
-                             preempt=preempt, predict_s={}, versus=[])
-            means.append(run_experiment(pool, args)[0]["mean_response_s"])
-        self.assertEqual(means, [8.5, 7.5])  # the short program ends at 6, or at 4
 
     def test_command_line_charges_the_given_prediction_time(self):
         scripts = Path(simulate_module.__file__).parent

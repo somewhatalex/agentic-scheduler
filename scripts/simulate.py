@@ -15,18 +15,16 @@ fields, so this script assumes:
 * Each slot serves one call at full speed; batching slowdown is not modelled.
 * A tool batch waits for the slowest of its results; each result's latency is
   lognormal. A follow-up user message waits a constant think time.
-* External waits release the slot. Only plas interrupts running calls, unless
-  --preempt is given. Preemption is free (no KV-cache cost).
+* External waits release the slot. No policy interrupts a running call.
 
 Policies:
 
 * fcfs    Call-level first-come, first-served, the usual serving default.
 * plas    Agentix-style program-level attained service: calls are ranked by
           the LLM service their whole program has received, discretized into
-          queue levels with geometric thresholds, FCFS within a level, and
-          preemption when a running call crosses into a lower level. This is
-          our reading of the paper's rule, not the Agentix runtime, and it has
-          no anti-starvation promotion.
+          queue levels with geometric thresholds, FCFS within a level. This is
+          our reading of the paper's rule, not the Agentix runtime: it never
+          interrupts a running call and has no anti-starvation promotion.
 * ssjf    SSJF-style (Qiu et al., AIOps '24): the waiting call with the shortest
           predicted output runs first, without preemption and without looking
           at its program. No trained predictor exists yet, so the prediction is
@@ -40,7 +38,6 @@ Policies:
           every call of the program and counts down while that call runs.
 * static:NAME  The same predictor used once: only the prediction made before
           the program's first call, counting down with attained service.
-          Neither interrupts a running call unless --preempt is given.
           Both wait for the predictor (see --predict-latency): step before every
           call, static before the first. Waiting for it holds no slot.
 * oracle  Shortest remaining program service with perfect information, under
@@ -69,7 +66,7 @@ def plas_thresholds(base_s, ratio, levels):
     return [base_s * ratio ** i for i in range(levels - 1)]
 
 
-def simulate(programs, policy, slots, thresholds=(), *, preempt=False, predict_s=None):
+def simulate(programs, policy, slots, thresholds=(), *, predict_s=None):
     """Run one policy and return each program's finish time.
 
     `programs` is a list of dicts with `arrival` (seconds) and `calls`, a list
@@ -80,9 +77,7 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False, predict_s
     dict from predictor name to the predicted remaining program service in
     seconds, made before that call.
 
-    A running call is never interrupted by `step:NAME`, `static:NAME` or
-    `oracle` unless `preempt` is true. `plas` always interrupts, as its rule
-    requires; `fcfs` and the SSJF policies never do.
+    A call is ranked only while it waits: no policy interrupts a running call.
 
     `predict_s` maps a predictor name to the seconds one prediction takes. It
     delays a call from joining the queue and holds no slot: before every call
@@ -105,28 +100,29 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False, predict_s
             raise ValueError("a program needs at least one call")
         heapq.heappush(pending, (program["arrival"] + program["calls"][0][0] + predict_cost, pid))
     active, running, now = set(), [], 0.0
-    holding = set()              # programs holding a slot, for non-preemptive policies
+    holding = set()              # programs holding a slot
 
     def level(pid):
         return bisect.bisect_right(thresholds, attained[pid] + EPS)
 
-    def key(pid):
+    def rank(pid):
+        call = programs[pid]["calls"][index[pid]]
         if policy == "fcfs":
-            return (ready_at[pid], pid)
+            return 0.0
         if policy == "plas":
-            return (level(pid), ready_at[pid], pid)
+            return level(pid)
         if policy in PREDICTION_FIELD:
-            predicted = programs[pid]["calls"][index[pid]][PREDICTION_FIELD[policy]]
-            return (pid not in holding, predicted, ready_at[pid], pid)
-        waiting = not preempt and pid not in holding  # running calls rank first
+            return call[PREDICTION_FIELD[policy]]
         if mode == "step":
-            call = programs[pid]["calls"][index[pid]]
-            used = call[1] - remaining[pid]
-            return (waiting, max(call[4][predictor] - used, 0.0), ready_at[pid], pid)
+            return call[4][predictor]
         if mode == "static":
-            first = programs[pid]["calls"][0][4][predictor]
-            return (waiting, max(first - attained[pid], 0.0), ready_at[pid], pid)
-        return (waiting, remaining[pid] + future[pid], ready_at[pid], pid)
+            return max(programs[pid]["calls"][0][4][predictor] - attained[pid], 0.0)
+        return remaining[pid] + future[pid]
+
+    def key(pid):  # running calls keep their slots; waiting calls are ranked
+        if pid in holding:
+            return (0, 0.0, 0.0, pid)
+        return (1, rank(pid), ready_at[pid], pid)
 
     while pending or active:
         step = math.inf
@@ -134,8 +130,6 @@ def simulate(programs, policy, slots, thresholds=(), *, preempt=False, predict_s
             step = pending[0][0] - now
         for pid in running:
             step = min(step, remaining[pid])
-            if policy == "plas" and level(pid) < len(thresholds):
-                step = min(step, thresholds[level(pid)] - attained[pid])
         step = max(step, 0.0)
         now += step
         for pid in running:
@@ -351,7 +345,7 @@ def run_experiment(pool, args):
             alone = [sum(c[0] + c[1] for c in p["calls"]) for p in programs]
             for policy in args.policies:
                 finish = simulate(programs, policy, args.slots, thresholds,
-                                  preempt=args.preempt, predict_s=args.predict_s)
+                                  predict_s=args.predict_s)
                 response = [f - p["arrival"] for f, p in zip(finish, programs)]
                 per_trial[policy].append({
                     "mean_response_s": statistics.fmean(response),
@@ -402,9 +396,6 @@ def main():
     parser.add_argument("--versus", nargs="+", metavar="POLICY",
                         help="report each policy's paired difference in mean response "
                              "time from these policies (default: fcfs)")
-    parser.add_argument("--preempt", action="store_true",
-                        help="let step:NAME, static:NAME and oracle interrupt a running "
-                             "call for free; by default they wait for a free slot")
     parser.add_argument("--plas-base-s", type=float, default=2.0,
                         help="attained service at which a program leaves the top queue")
     parser.add_argument("--plas-ratio", type=float, default=2.0)

@@ -62,23 +62,23 @@ server slots):
 
 | Load | FCFS | Agentix-style | SSJF (perfect length) | SSJF (noisy) | Perfect information |
 | --- | --- | --- | --- | --- | --- |
-| batch | 2429.7 | 2235.9 | 1736.8 | 1939.1 | 1176.3 |
-| 0.5 | 80.8 | 80.9 | 80.7 | 80.7 | 80.5 |
-| 0.8 | 89.4 | 89.2 | 86.9 | 87.8 | 85.0 |
-| 0.95 | 157.9 | 157.2 | 126.1 | 140.0 | 112.2 |
+| batch | 2429.7 | 2247.0 | 1736.8 | 1939.1 | 1176.3 |
+| 0.5 | 80.8 | 80.8 | 80.7 | 80.7 | 80.5 |
+| 0.8 | 89.4 | 88.8 | 86.9 | 87.8 | 85.0 |
+| 0.95 | 157.9 | 153.8 | 126.1 | 140.0 | 112.2 |
 
 When all programs arrive at once, the Agentix-style policy is about 8% better
 than FCFS, noisy SSJF about 20%, and perfect-length SSJF about 29%. Under
-streaming arrivals the Agentix-style policy makes no measurable difference.
+streaming arrivals the Agentix-style policy makes little difference.
 Perfect information beats perfect-length SSJF at every load (52% better than
 FCFS in batch): knowing a whole program's remaining work helps more than knowing
 one call's length.
 
-**Changed on Dec 2:** a finished call used to keep its slot if the program's next
-call was ready at once, so that call was never ranked again. This is fixed, and
-it changes the SSJF numbers. Perfect information could also interrupt a running
-call for free; now it waits for a free slot unless `--preempt` is given. Numbers
-written before Dec 2 (such as the milestone report's) use the old rules.
+**Changed on Dec 2:** no policy interrupts a running call any more. Before, the
+Agentix-style and perfect-information policies could, at no cost. A finished call
+also used to keep its slot if the program's next call was ready at once, so that
+call was never ranked again. Numbers written before Dec 2 (such as the milestone
+report's) use the old rules.
 
 ## Predictors and the proposed scheduler
 
@@ -95,7 +95,7 @@ LLM call:
 `simulate.py` then schedules by those predictions: the program with the least
 predicted remaining LLM time runs first, with the prediction either refreshed
 before **every step** (the proposed method) or made **once** at arrival and then
-counted down. A running call is never interrupted unless `--preempt` is given.
+counted down. No policy interrupts a running call.
 The time each prediction takes is measured and added before the call joins the
 queue; it holds no server slot.
 
@@ -118,27 +118,26 @@ trees + text. Mean response time in seconds on the test programs (20 trials of
 
 | Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Trees + text, every step | Perfect information |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| batch | 1985.7 | 1821.1 | 1387.3 | 1282.6 | 1203.1 | 1159.2 | 952.3 |
-| 0.8 | 80.6 | 79.3 | 77.2 | 77.0 | 76.7 | 76.6 | 75.4 |
-| 0.9 | 104.3 | 94.7 | 86.7 | 88.1 | 86.9 | 86.1 | 81.7 |
-| 0.95 | 136.5 | 122.9 | 103.3 | 105.3 | 101.5 | 101.1 | 93.6 |
+| batch | 1985.7 | 1832.4 | 1387.3 | 1282.6 | 1203.1 | 1159.2 | 952.3 |
+| 0.8 | 80.6 | 79.4 | 77.2 | 77.0 | 76.7 | 76.6 | 75.4 |
+| 0.9 | 104.3 | 94.8 | 86.7 | 88.1 | 86.9 | 86.1 | 81.7 |
+| 0.95 | 136.5 | 123.1 | 103.3 | 105.3 | 101.5 | 101.1 | 93.6 |
 
 Trees that predict every step, compared directly on the same trials (negative is
 faster; ranges are 95%):
 
-| Load | Against Agentix-style | Against predicting once | Against SSJF, perfect length | Against SSJF, if ours may interrupt |
-| --- | --- | --- | --- | --- |
-| batch | -618.0 ± 10.0 s (-33.9%) | -79.5 ± 14.9 s (-6.2%) | -184.2 ± 11.4 s (-13.3%) | -187.1 ± 11.4 s (-13.5%) |
-| 0.8 | -2.6 ± 1.0 s (-3.3%) | -0.2 ± 0.2 s (-0.3%) | -0.5 ± 0.3 s (-0.7%) | -2.2 ± 0.5 s (-2.8%) |
-| 0.9 | -7.9 ± 3.3 s (-8.3%) | -1.3 ± 0.9 s (-1.4%) | +0.1 ± 2.6 s (+0.2%) | -3.3 ± 2.3 s (-3.8%) |
-| 0.95 | -21.3 ± 8.0 s (-17.4%) | -3.7 ± 1.7 s (-3.6%) | -1.8 ± 1.2 s (-1.8%) | -7.7 ± 1.3 s (-7.5%) |
+| Load | Against Agentix-style | Against predicting once | Against SSJF, perfect length |
+| --- | --- | --- | --- |
+| batch | -629.3 ± 13.7 s (-34.3%) | -79.5 ± 14.9 s (-6.2%) | -184.2 ± 11.4 s (-13.3%) |
+| 0.8 | -2.7 ± 1.0 s (-3.3%) | -0.2 ± 0.2 s (-0.3%) | -0.5 ± 0.3 s (-0.7%) |
+| 0.9 | -7.9 ± 3.5 s (-8.3%) | -1.3 ± 0.9 s (-1.4%) | +0.1 ± 2.6 s (+0.2%) |
+| 0.95 | -21.6 ± 7.7 s (-17.5%) | -3.7 ± 1.7 s (-3.6%) | -1.8 ± 1.2 s (-1.8%) |
 
 - **Ours beats Agentix-style** at every load tested.
 - **Every step beats once** at loads batch, 0.9, and 0.95. At 0.8 the gain is
   about 0.3%.
 - **Against perfect-length SSJF** the trees win in batch, are ahead by about 2% at
-  0.95, and tie at 0.9. Letting only our scheduler interrupt made the lead look
-  larger.
+  0.95, and tie at 0.9.
 - **Prediction time is small:** 0.055 ms for the trees and 0.9 ms for trees +
   text (one row, one Mac; one CPU thread for the trees). If each prediction took 100 ms
   (`--predict-latency gbt=0.1`), predicting every step would be slower than
@@ -154,10 +153,10 @@ every load, but worse than perfect-length SSJF:
 
 | Load | FCFS | Agentix-style | SSJF (perfect length) | Trees, once | Trees, every step | Perfect information |
 | --- | --- | --- | --- | --- | --- | --- |
-| batch | 3545.5 | 3450.4 | 3164.3 | 3259.1 | 3205.8 | 2967.1 |
-| 0.8 | 242.7 | 273.9 | 235.6 | 241.4 | 242.2 | 238.8 |
-| 0.9 | 319.8 | 380.8 | 268.9 | 303.3 | 289.9 | 268.1 |
-| 0.95 | 398.9 | 609.3 | 335.0 | 370.9 | 348.4 | 317.9 |
+| batch | 3545.5 | 3457.5 | 3164.3 | 3259.1 | 3205.8 | 2967.1 |
+| 0.8 | 242.7 | 260.0 | 235.6 | 241.4 | 242.2 | 238.8 |
+| 0.9 | 319.8 | 340.5 | 268.9 | 303.3 | 289.9 | 268.1 |
+| 0.95 | 398.9 | 514.8 | 335.0 | 370.9 | 348.4 | 317.9 |
 
 Limits: these are simulation estimates with assumed token speeds, and the
 remaining-time label is built from those speeds. The slice is not a random

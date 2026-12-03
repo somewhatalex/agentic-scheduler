@@ -17,6 +17,11 @@
 - Call all times simulated.
 - Output paths must be new. Do not commit anything in `data/`.
 
+## Later change
+
+After these tasks, we turned interruptions off for every scheduler, including
+Agentix-style, and removed `--preempt`. The text below shows the original plan.
+
 ## Decisions
 
 - **When prediction time is charged:** after the tool answers and before the step joins the line. It does not use a server spot, because the predictor runs on a CPU.
