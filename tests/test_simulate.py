@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from simulate import plas_thresholds, simulate  # noqa: E402
+from simulate import call_service_s, plas_thresholds, simulate  # noqa: E402
 
 
 def program(arrival, *calls):
@@ -94,6 +94,11 @@ class Simulate(unittest.TestCase):
     def test_slots_run_calls_concurrently(self):
         programs = [program(0.0, (0.0, 4.0)), program(0.0, (0.0, 4.0))]
         self.assertEqual(simulate(programs, "fcfs", 2), [4.0, 4.0])
+
+    def test_prefix_cache_charges_only_new_context(self):
+        call = {"context_tokens": 1000, "new_context_tokens": 200, "output_tokens": 50}
+        self.assertAlmostEqual(call_service_s(call, 100.0, 10.0), 15.0)
+        self.assertAlmostEqual(call_service_s(call, 100.0, 10.0, prefix_cache=True), 7.0)
 
     def test_thresholds_are_geometric(self):
         self.assertEqual(plas_thresholds(2.0, 2.0, 4), [2.0, 4.0, 8.0])
