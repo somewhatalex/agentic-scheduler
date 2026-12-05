@@ -27,7 +27,7 @@ negative number means ours is slower.
 - **Speeds:** 275 tokens/s reading and 15 tokens/s writing ([speeds.md](speeds.md)). Trees are
   retrained for each speed setting.
 - **Tool delays:** guesses, with a median of 1 s unless noted.
-- **Prediction time:** counted, about 0.04 ms for the trees.
+- **Prediction time:** counted, about 0.03 ms for the trees.
 - **SSJF is a stand-in.** One version knows the true reply lengths. The other adds made-up
   errors. BERT and a trained SSJF are skipped for now.
 - **"Ours + text" is an extra.** The proposal does not list it.
