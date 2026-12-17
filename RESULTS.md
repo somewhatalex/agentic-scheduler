@@ -24,7 +24,7 @@ negative number means ours is slower.
   matching the full dataset's shares (71.3%, 28.1%, 0.6%).
 - **Tasks:** 20 trials of 500 test tasks, drawn from 2,769. The unseen-task tests use fewer.
 - **Server:** 8 slots. No scheduler interrupts a running step.
-- **Speeds:** 275 tokens/s reading and 15 tokens/s writing ([speeds.md](speeds.md)). Trees are
+- **Speeds:** 275 tokens/s reading and 15 tokens/s writing (measured for Qwen2.5-1.5B-Instruct on one Tesla P100 GPU serving 8 requests at once). Trees are
   retrained for each speed setting.
 - **Tool delays:** guesses, with a median of 1 s unless noted.
 - **Prediction time:** counted, about 0.04 ms for the trees.
@@ -321,22 +321,5 @@ With the cache:
 
 ## Reproduce
 
-```bash
-python3 -m venv venv && source venv/bin/activate
-python -m pip install -r requirements.txt      # on a Mac: brew install libomp first
-
-# About 1 GB. Search has only 5,968 rows.
-mkdir -p data/raw/slice-30k
-for f in search interactive_agent tool_calling; do
-  curl -sL "https://huggingface.co/datasets/nvidia/Nemotron-SFT-Agentic-v2/resolve/main/data/$f.jsonl" \
-    | head -n 12000 > data/raw/slice-30k/$f.jsonl
-done
-python scripts/prepare_data.py data/raw/slice-30k data/processed/slice-30k-v2
-
-# Train, tune the cutoffs, and test every setting (about 15 minutes).
-python scripts/run_experiments.py data/processed/slice-30k-v2 results-new
-python -m pip install matplotlib
-python scripts/make_figures.py results-new figures-new
-```
-
+Follow the step-by-step guide in the [README](README.md#how-to-run-it).
 Reruns differ a little, because prediction time is measured again on each run.

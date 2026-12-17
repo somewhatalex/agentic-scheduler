@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run every experiment in docs/results.md and save the results as small JSON files.
+"""Run every experiment in RESULTS.md and save the results as small JSON files.
 
     python scripts/run_experiments.py data/processed/slice-30k-v2 results
 
