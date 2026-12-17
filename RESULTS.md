@@ -52,10 +52,10 @@ Less time with ours:
 
 | Load | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | SSJF, made-up errors |
 | --- | --- | --- | --- | --- | --- |
-| All at once | 25.0% ± 2.0 | 25.1% ± 2.1 | 23.1% ± 0.4 | 18.0% ± 1.5 | 22.2% ± 1.2 |
-| 80% busy | 4.3% ± 1.9 | 6.7% ± 2.6 | 1.9% ± 0.6 | 1.9% ± 1.0 | 3.8% ± 1.6 |
-| 90% busy | 7.8% ± 2.3 | 10.8% ± 2.9 | 4.4% ± 1.4 | 4.2% ± 1.4 | 7.8% ± 2.5 |
-| 95% busy | 13.3% ± 6.8 | 16.8% ± 6.5 | 6.1% ± 2.1 | 5.5% ± 2.7 | 9.9% ± 4.1 |
+| All at once | 25.0% ± 2.0 | 25.1% ± 2.0 | 23.1% ± 0.4 | 18.0% ± 1.4 | 22.2% ± 1.2 |
+| 80% busy | 4.3% ± 1.8 | 6.7% ± 2.6 | 1.9% ± 0.6 | 1.9% ± 1.0 | 3.8% ± 1.6 |
+| 90% busy | 7.8% ± 2.2 | 10.8% ± 2.9 | 4.4% ± 1.4 | 4.2% ± 1.4 | 7.8% ± 2.4 |
+| 95% busy | 13.3% ± 6.6 | 16.8% ± 6.4 | 6.1% ± 2.1 | 5.5% ± 2.7 | 9.9% ± 4.0 |
 
 ## Real mix, with the prefix cache
 
@@ -76,9 +76,9 @@ lead over it is smaller with the cache.
 | Load | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | SSJF, made-up errors |
 | --- | --- | --- | --- | --- | --- |
 | All at once | 18.1% ± 1.6 | 18.2% ± 1.6 | 25.3% ± 0.5 | 10.9% ± 1.0 | 17.7% ± 0.9 |
-| 80% busy | 3.5% ± 1.4 | 5.5% ± 1.9 | 2.3% ± 0.9 | 0.7% ± 0.7 | 2.7% ± 1.2 |
+| 80% busy | 3.5% ± 1.4 | 5.5% ± 1.9 | 2.3% ± 0.9 | 0.7% ± 0.7 | 2.7% ± 1.1 |
 | 90% busy | 6.8% ± 2.0 | 9.6% ± 3.0 | 5.0% ± 1.6 | 0.9% ± 0.6 | 5.4% ± 1.7 |
-| 95% busy | 12.0% ± 5.6 | 14.9% ± 5.3 | 8.2% ± 3.0 | 2.5% ± 1.8 | 7.7% ± 3.6 |
+| 95% busy | 12.0% ± 5.5 | 14.9% ± 5.2 | 8.2% ± 2.9 | 2.5% ± 1.8 | 7.7% ± 3.5 |
 
 ## The mix of tasks
 
@@ -92,9 +92,9 @@ Early guesses easily spot search tasks, so a single guess looked better in our s
 
 | Type | Cutoff | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | Ranking score, once → ours |
 | --- | --- | --- | --- | --- | --- | --- |
-| Tool calling | 32 s | 17.9% ± 6.4 | 21.3% ± 5.8 | 5.4% ± 3.2 | 2.5% ± 2.0 | 0.05 → 0.41 |
-| Customer service | 256 s | 4.6% ± 1.9 | 0.5% ± 1.5 (tie) | 12.4% ± 5.4 | -9.9% ± 5.8 | 0.02 → 0.27 |
-| Search | 0.5 s | 7.6% ± 2.7 | 0.2% ± 0.5 (tie) | 20.2% ± 7.2 | -1.7% ± 2.5 (tie) | 0.09 → 0.26 |
+| Tool calling | 32 s | 17.9% ± 6.3 | 21.3% ± 5.7 | 5.4% ± 3.2 | 2.5% ± 2.0 | 0.05 → 0.41 |
+| Customer service | 256 s | 4.6% ± 1.8 | 0.5% ± 1.5 (tie) | 12.4% ± 5.3 | -9.9% ± 5.7 | 0.02 → 0.27 |
+| Search | 0.5 s | 7.6% ± 2.6 | 0.2% ± 0.5 (tie) | 20.2% ± 7.1 | -1.7% ± 2.4 (tie) | 0.09 → 0.26 |
 
 - **For customer service and search, the best Agentix cutoff was the largest or smallest we
   tried,** so Agentix-style acts much like FCFS there.
@@ -119,9 +119,9 @@ trained on them.
 
 | Load | FCFS | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | Ours, trained on it |
 | --- | --- | --- | --- | --- | --- | --- |
-| All at once | 19.7% ± 1.2 | 5.6% ± 1.6 | 5.1% ± 1.7 | 19.6% ± 1.2 | 2.5% ± 1.5 | 2.8% ± 0.6 |
-| 80% busy | 3.0% ± 2.0 | 1.5% ± 1.4 | 1.9% ± 1.6 | 2.8% ± 1.8 | 0.4% ± 0.8 (tie) | 0.5% ± 0.5 (tie) |
-| 95% busy | 7.7% ± 3.1 | 3.8% ± 2.3 | 2.7% ± 1.9 | 6.7% ± 2.7 | -0.5% ± 2.1 (tie) | 1.9% ± 1.2 |
+| All at once | 19.7% ± 1.2 | 5.6% ± 1.6 | 5.1% ± 1.6 | 19.6% ± 1.2 | 2.5% ± 1.4 | 2.8% ± 0.6 |
+| 80% busy | 3.0% ± 2.0 | 1.5% ± 1.3 | 1.9% ± 1.6 | 2.8% ± 1.7 | 0.4% ± 0.7 (tie) | 0.5% ± 0.5 (tie) |
+| 95% busy | 7.7% ± 3.0 | 3.8% ± 2.3 | 2.7% ± 1.8 | 6.7% ± 2.6 | -0.5% ± 2.1 (tie) | 1.9% ± 1.1 |
 
 **Search:** 200 tasks per trial. The trees rank worse than random. At 80% and 95% busy, ours
 loses to everything here, even FCFS. All at once, it beats FCFS and Agentix-style, but loses
@@ -130,8 +130,8 @@ to SSJF and to the trees that trained on search.
 | Load | FCFS | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | Ours, trained on it |
 | --- | --- | --- | --- | --- | --- | --- |
 | All at once | 11.1% ± 0.6 | 1.4% ± 0.9 | -22.5% ± 1.2 | 11.1% ± 0.6 | -21.9% ± 1.3 | -27.6% ± 1.2 |
-| 80% busy | -1.8% ± 1.1 | -3.1% ± 1.5 | -4.5% ± 1.8 | -1.5% ± 1.1 | -3.8% ± 1.6 | -4.7% ± 1.8 |
-| 95% busy | -8.9% ± 3.6 | -15.1% ± 5.9 | -22.6% ± 8.0 | -7.1% ± 3.1 | -24.2% ± 9.3 | -24.7% ± 8.5 |
+| 80% busy | -1.8% ± 1.1 | -3.1% ± 1.5 | -4.5% ± 1.7 | -1.5% ± 1.1 | -3.8% ± 1.5 | -4.7% ± 1.8 |
+| 95% busy | -8.9% ± 3.6 | -15.1% ± 5.8 | -22.6% ± 7.9 | -7.1% ± 3.0 | -24.2% ± 9.1 | -24.7% ± 8.3 |
 
 The proposal's fallback (use work already done when there is little history) is not built yet.
 
@@ -143,13 +143,13 @@ Our tool delays are guesses, so we tried others. Less time with ours:
 
 | Typical tool delay | Guess once | Once + countdown | Agentix-style | SSJF, true lengths |
 | --- | --- | --- | --- | --- |
-| 0.1 s | 14.1% ± 7.0 | 17.2% ± 7.0 | 7.1% ± 2.5 | 6.8% ± 3.1 |
-| 1 s | 13.3% ± 6.8 | 16.8% ± 6.5 | 6.1% ± 2.1 | 5.5% ± 2.7 |
-| 5 s | 12.4% ± 6.3 | 15.6% ± 5.8 | 5.5% ± 1.9 | 4.6% ± 3.1 |
-| 20 s | 10.0% ± 4.7 | 13.5% ± 5.0 | 3.6% ± 1.6 | 2.7% ± 2.0 |
-| 60 s | 8.0% ± 3.2 | 11.2% ± 3.2 | 2.2% ± 1.0 | 1.5% ± 1.5 (tie) |
-| 1 s, every delay the same | 13.7% ± 6.8 | 16.4% ± 6.2 | 6.4% ± 2.4 | 5.6% ± 2.9 |
-| 1 s, very uneven delays | 12.8% ± 6.4 | 16.2% ± 6.2 | 5.7% ± 2.1 | 5.1% ± 2.9 |
+| 0.1 s | 14.1% ± 6.9 | 17.2% ± 6.9 | 7.1% ± 2.4 | 6.8% ± 3.1 |
+| 1 s | 13.3% ± 6.6 | 16.8% ± 6.4 | 6.1% ± 2.1 | 5.5% ± 2.7 |
+| 5 s | 12.4% ± 6.2 | 15.6% ± 5.7 | 5.5% ± 1.9 | 4.6% ± 3.0 |
+| 20 s | 10.0% ± 4.6 | 13.5% ± 5.0 | 3.6% ± 1.5 | 2.7% ± 2.0 |
+| 60 s | 8.0% ± 3.1 | 11.2% ± 3.2 | 2.2% ± 1.0 | 1.5% ± 1.5 (tie) |
+| 1 s, every delay the same | 13.7% ± 6.7 | 16.4% ± 6.1 | 6.4% ± 2.4 | 5.6% ± 2.8 |
+| 1 s, very uneven delays | 12.8% ± 6.3 | 16.2% ± 6.1 | 5.7% ± 2.1 | 5.1% ± 2.8 |
 
 When tools are slow, tasks spend more time outside the server, so the order matters less.
 At 60 s, the lead over SSJF is too close to call.
@@ -270,10 +270,10 @@ No cache:
 
 | Load | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | SSJF, made-up errors |
 | --- | --- | --- | --- | --- | --- |
-| All at once | 8.9% ± 1.1 | 8.1% ± 1.2 | 33.7% ± 0.9 | 26.7% ± 1.2 | 34.2% ± 1.2 |
-| 80% busy | 1.3% ± 0.9 | 0.1% ± 0.3 (tie) | 3.3% ± 1.4 | 3.2% ± 1.1 | 5.4% ± 2.0 |
-| 90% busy | 1.7% ± 0.8 | 0.5% ± 0.4 | 8.9% ± 4.2 | 6.3% ± 1.6 | 10.3% ± 3.1 |
-| 95% busy | 4.3% ± 2.1 | 2.0% ± 1.3 | 15.7% ± 5.3 | 10.2% ± 2.3 | 16.5% ± 3.9 |
+| All at once | 8.9% ± 1.1 | 8.1% ± 1.2 | 33.7% ± 0.9 | 26.7% ± 1.2 | 34.2% ± 1.1 |
+| 80% busy | 1.3% ± 0.8 | 0.1% ± 0.3 (tie) | 3.3% ± 1.3 | 3.2% ± 1.1 | 5.4% ± 2.0 |
+| 90% busy | 1.7% ± 0.8 | 0.5% ± 0.4 | 8.9% ± 4.1 | 6.3% ± 1.6 | 10.3% ± 3.1 |
+| 95% busy | 4.3% ± 2.1 | 2.0% ± 1.3 | 15.7% ± 5.2 | 10.2% ± 2.2 | 16.5% ± 3.8 |
 
 With the cache:
 
@@ -286,10 +286,10 @@ With the cache:
 
 | Load | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | SSJF, made-up errors |
 | --- | --- | --- | --- | --- | --- |
-| All at once | 6.9% ± 1.1 | 6.3% ± 1.2 | 35.9% ± 0.6 | 13.8% ± 0.8 | 24.0% ± 0.8 |
-| 80% busy | 1.3% ± 0.7 | 0.4% ± 0.4 | 4.6% ± 1.4 | 1.0% ± 0.4 | 2.6% ± 0.9 |
+| All at once | 6.9% ± 1.1 | 6.3% ± 1.1 | 35.9% ± 0.6 | 13.8% ± 0.8 | 24.0% ± 0.8 |
+| 80% busy | 1.3% ± 0.6 | 0.4% ± 0.4 | 4.6% ± 1.4 | 1.0% ± 0.4 | 2.6% ± 0.9 |
 | 90% busy | 4.7% ± 2.4 | 2.9% ± 2.4 | 11.9% ± 5.3 | 1.2% ± 2.0 (tie) | 6.2% ± 2.5 |
-| 95% busy | 8.6% ± 3.0 | 3.6% ± 1.8 | 21.1% ± 6.8 | 1.9% ± 1.6 | 9.6% ± 3.0 |
+| 95% busy | 8.6% ± 3.0 | 3.6% ± 1.8 | 21.1% ± 6.7 | 1.9% ± 1.5 | 9.6% ± 2.9 |
 
 ## Guessed speeds (older setting, our sample's mix)
 
@@ -304,10 +304,10 @@ With the cache:
 
 | Load | Guess once | Once + countdown | Agentix-style | SSJF, true lengths | SSJF, made-up errors |
 | --- | --- | --- | --- | --- | --- |
-| All at once | 6.6% ± 1.1 | 6.2% ± 1.2 | 34.3% ± 0.7 | 13.3% ± 0.8 | 23.6% ± 0.8 |
-| 80% busy | 1.0% ± 0.5 | 0.3% ± 0.3 | 3.3% ± 1.2 | 0.7% ± 0.4 | 2.2% ± 0.9 |
-| 90% busy | 2.6% ± 1.2 | 1.4% ± 1.0 | 7.6% ± 2.9 | -0.2% ± 3.0 (tie) | 4.3% ± 1.6 |
-| 95% busy | 6.7% ± 2.7 | 3.6% ± 1.6 | 16.7% ± 5.9 | 1.8% ± 1.2 | 8.9% ± 2.7 |
+| All at once | 6.6% ± 1.1 | 6.2% ± 1.1 | 34.3% ± 0.7 | 13.3% ± 0.8 | 23.6% ± 0.8 |
+| 80% busy | 1.0% ± 0.5 | 0.3% ± 0.3 | 3.3% ± 1.2 | 0.7% ± 0.3 | 2.2% ± 0.9 |
+| 90% busy | 2.6% ± 1.2 | 1.4% ± 1.0 | 7.6% ± 2.8 | -0.2% ± 3.0 (tie) | 4.3% ± 1.6 |
+| 95% busy | 6.7% ± 2.7 | 3.6% ± 1.5 | 16.7% ± 5.8 | 1.8% ± 1.1 | 8.9% ± 2.6 |
 
 ## Limits
 

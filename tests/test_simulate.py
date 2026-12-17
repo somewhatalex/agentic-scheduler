@@ -173,6 +173,14 @@ class Simulate(unittest.TestCase):
                 self.assertAlmostEqual(tau[policy], expected)
         self.assertIsNone(tau["fcfs"])  # FCFS ranks by waiting time, not by work
 
+    def test_confidence_interval_uses_the_exact_t_value_for_its_trials(self):
+        # 20 trials have 19 degrees of freedom: t = 2.0930, not the 2.131 for 15.
+        values = [float(i % 2) for i in range(20)]
+        mean, half_width = mean_ci(values)
+        self.assertAlmostEqual(mean, 0.5)
+        self.assertAlmostEqual(half_width, 2.0930240544 * statistics.stdev(values) / 20 ** 0.5)
+        self.assertEqual(mean_ci([3.0]), (3.0, None))
+
     def test_mix_sets_how_many_tasks_come_from_each_type(self):
         pool = [{"subset": s, "calls": [], "id": (s, i)} for s in "ab" for i in range(30)]
         chosen = choose_programs(random.Random(1), pool, 20, {"a": 1, "b": 3})

@@ -63,9 +63,6 @@ POLICIES = ("fcfs", "plas", "ssjf", "ssjf-noisy", "oracle")
 MODES = ("step", "static", "once")  # ways to use a predictor
 PREDICTION_FIELD = {"ssjf": 2, "ssjf-noisy": 3}
 EPS = 1e-9
-# Two-sided 95% Student t critical values by degrees of freedom.
-T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365,
-       8: 2.306, 9: 2.262, 10: 2.228, 15: 2.131, 20: 2.086, 30: 2.042}
 
 
 def plas_thresholds(base_s, ratio, levels):
@@ -305,12 +302,15 @@ def percentile(values, q):
 
 
 def mean_ci(values):
+    """(mean, half-width of a two-sided 95% Student t interval), or (mean, None) for
+    fewer than two values. The critical value is exact for every degree of freedom."""
+    from scipy.stats import t
+
     mean = statistics.fmean(values)
     if len(values) < 2:
         return mean, None
-    df = len(values) - 1
-    t = T95.get(df) or T95[max(k for k in T95 if k <= df)]
-    return mean, t * statistics.stdev(values) / math.sqrt(len(values))
+    critical = t.ppf(0.975, len(values) - 1)
+    return mean, critical * statistics.stdev(values) / math.sqrt(len(values))
 
 
 def parse_predictions(items):
