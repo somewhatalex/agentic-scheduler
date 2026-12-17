@@ -6,7 +6,7 @@
 It trains the predictors, picks the Agentix-style cutoff for each setting on
 VALIDATION tasks, and then runs every scheduler on TEST tasks. Predictions go to
 WORK (default data/predictions/experiments). Both folders must be new. This takes
-about 15 minutes on a laptop and runs no agent model.
+about 30 minutes on a laptop and runs no agent model.
 """
 
 import argparse

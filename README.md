@@ -68,7 +68,7 @@ python scripts/run_experiments.py data/processed results-new
 ```
 
 This trains the predictor and simulates every scheduler in every setting. It takes about
-15 minutes and writes small JSON files into `results-new`.
+30 minutes on a laptop and writes small JSON files into `results-new`.
 
 ### 6. Draw the charts
 
