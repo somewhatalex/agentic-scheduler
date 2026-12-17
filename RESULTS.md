@@ -1,4 +1,4 @@
-# Results (Dec 2, 2026)
+# Results
 
 All times are **simulated seconds**. No agent model ran. Percentages say how much **less
 time** tasks take with ours, "±" is a 95% range, and "tie" means too close to call. A
