@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Draw every chart in docs/figures from the result files in results/.
+"""Draw every chart in figures/ from the result files in results/.
 
-    python scripts/make_figures.py results docs/figures
+    python scripts/make_figures.py results figures
 
-Needs matplotlib (python -m pip install matplotlib). Existing charts are replaced.
+Existing charts are replaced.
 """
 
 import argparse

@@ -1,77 +1,102 @@
-# agentic-scheduler
+# Scheduling LLM Agents by Re-Predicting Remaining Work at Every Step
 
-**Step-Level Remaining-Work Prediction for Scheduling LLM Agents** (CSE 585)
+Jonathan Ding and Alex Zhang
 
-Many AI agents share one server. When a spot opens, our scheduler runs the waiting task it
-thinks has the **least work left**. After **every step**, it guesses again. We test that idea by
-replaying recorded agent sessions on a simulated server. No model runs, so all times are
-**simulated**.
+Many LLM agents share one server. When a slot opens, our scheduler runs the waiting task
+it predicts has the **least work left**, and it makes that prediction again after **every
+step** of the task. We test the idea by replaying recorded agent conversations on a
+simulated server. No model is run, so all times are simulated seconds, and no GPU is needed.
 
-![Average time to finish a task for each scheduler](docs/figures/mean-time.png)
+![Mean task time for each scheduler](figures/mean-time.png)
 
-## What we found
+At 95% server load, tasks take 24.8% less time than with first come, first served, and
+about 6% less than with our versions of Agentix and SSJF. All numbers are in
+[RESULTS.md](RESULTS.md).
 
-Real data mix, measured speeds, no cache:
+## How to run it
 
-- **Guessing every step helps.** At 95% busy, tasks take **13.3% less time** than with one guess.
-- **It beats the other schedulers,** but by less: 6.1% over Agentix-style and 5.5% over SSJF with
-  true lengths, at 95% busy.
-- **Almost all of the gain over "guess once, count down" comes from tool-calling tasks** (71% of the mix).
+You need Python 3.10 or newer, about 3 GB of free disk space, and an internet connection.
+There is nothing to compile: the code is all Python. Run every command from the top folder
+of the repo.
 
-![Percent less time with ours than with each rival, by load](docs/figures/gain-by-load.png)
-
-## Where it falls short
-
-- **A whole new kind of task breaks it.** If it never trained on search, it takes 8.9% longer than
-  first come, first served at 95% busy. New customer-service topics are fine.
-- **Slow tools shrink the lead.** At 60 s per tool, it ties SSJF.
-- **SSJF with true lengths wins** when all tasks are customer service.
-- **BERT and a trained SSJF are not built.** SSJF here is a stand-in, and tool delays are guesses.
-
-| | |
-| --- | --- |
-| ![Scores and gains on unseen tasks](docs/figures/unseen.png) | ![Gain over rivals for several tool delays](docs/figures/tool-delay.png) |
-| ![Average steps left by steps done](docs/figures/steps-left.png) | ![Gain over each rival for each kind of task](docs/figures/by-type.png) |
-
-All numbers, charts, and limits: **[docs/results.md](docs/results.md)**.
-
-## Quick start
-
-No GPU, model, or Hugging Face token is needed. Python 3.10+.
+### 1. Get the code and install the packages
 
 ```bash
-python3 -m venv venv && source venv/bin/activate
-python -m pip install -r requirements.txt        # on a Mac: brew install libomp first
-python -m unittest discover -s tests -v
-python scripts/make_demo_data.py data/raw/demo
-python scripts/prepare_data.py data/raw/demo data/processed/demo-v2 --strict
-python scripts/inspect_processed.py data/processed/demo-v2
+git clone https://github.com/somewhatalex/agentic-scheduler
+cd agentic-scheduler
+python3 -m venv venv
+source venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-To rebuild every result and chart, follow [Reproduce](docs/results.md#reproduce). Output folders
-must be new. `data/` is gitignored, so do not commit data files.
+On a Mac, run `brew install libomp` first. LightGBM needs it.
+
+### 2. Check that the install works
+
+```bash
+python -m unittest discover -s tests
+```
+
+This takes under a minute and should end with `OK`.
+
+### 3. Download the data
+
+The data is the first 12,000 rows of each of the three files of NVIDIA's
+[Nemotron-SFT-Agentic-v2](https://huggingface.co/datasets/nvidia/Nemotron-SFT-Agentic-v2)
+dataset, about 1 GB. No account or token is needed.
+
+```bash
+mkdir -p data/raw
+for f in search interactive_agent tool_calling; do
+  curl -sL "https://huggingface.co/datasets/nvidia/Nemotron-SFT-Agentic-v2/resolve/main/data/$f.jsonl" \
+    | head -n 12000 > data/raw/$f.jsonl
+done
+```
+
+### 4. Prepare the data
+
+```bash
+python scripts/prepare_data.py data/raw data/processed
+```
+
+This takes about a minute and writes the tables that the next step reads.
+
+### 5. Run the experiments
+
+```bash
+python scripts/run_experiments.py data/processed results-new
+```
+
+This trains the predictor and simulates every scheduler in every setting. It takes about
+30 minutes on a laptop and writes small JSON files into `results-new`.
+
+### 6. Draw the charts
+
+```bash
+python scripts/make_figures.py results-new figures-new
+```
+
+Compare `figures-new/mean-time.png` with the chart at the top of this page. Small
+differences are expected, because the time one prediction takes is measured on your machine.
+
+## If something goes wrong
+
+- **A script says a folder already exists.** The scripts do not overwrite old output. Before
+  rerunning step 4, delete `data/processed`. Before rerunning step 5, delete `results-new`
+  and `data/predictions`.
+- **LightGBM fails to load on a Mac.** Run `brew install libomp`.
 
 ## What is in this repo
 
-| Folder or file | What it holds |
+| Path | What it is |
 | --- | --- |
-| `scripts/prepare_data.py` | Turns the Nemotron files into tables ([ingestion.md](docs/ingestion.md)) |
-| `scripts/train_predictors.py` | Trains the step average and the trees |
-| `scripts/simulate.py` | Simulates the server and every scheduler |
-| `scripts/run_experiments.py` | Runs every experiment and saves small result files |
-| `scripts/make_figures.py` | Draws every chart |
-| `results/` | The numbers behind the charts |
-| `docs/figures/` | The charts |
+| `scripts/prepare_data.py` | Turns the raw dataset into tables (step 4) |
+| `scripts/run_experiments.py` | Runs every experiment, using the scripts below (step 5) |
+| `scripts/train_predictors.py` | Trains the predictors |
+| `scripts/simulate.py` | The simulated server and every scheduler |
+| `scripts/analyze_progress.py` | Compares steps done with steps left |
+| `scripts/make_figures.py` | Draws the charts (step 6) |
+| `scripts/make_demo_data.py` | Writes a tiny fake dataset for the tests |
 | `tests/` | Automated tests |
-
-## More detail
-
-- [docs/results.md](docs/results.md): results, limits, and how to reproduce them
-- [docs/plan.md](docs/plan.md): work plan and what is left
-- [docs/data-and-predictors.md](docs/data-and-predictors.md): the dataset and how the predictors work
-- [docs/baseline.md](docs/baseline.md): what each scheduler does, and the older baseline
-- [docs/speeds.md](docs/speeds.md): measured model speeds
-- [docs/agentix.md](docs/agentix.md): Agentix and the recorded replay export
-- [docs/proposal.md](docs/proposal.md): the project proposal
-- [docs/cloudlab.md](docs/cloudlab.md) and [docs/gpu-session.md](docs/gpu-session.md): CloudLab notes
-  (the GPU session dates are out of date)
+| `results/`, `figures/` | Our result files and charts |
+| `RESULTS.md` | Every result, with its limits |

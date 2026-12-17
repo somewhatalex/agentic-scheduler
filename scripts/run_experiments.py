@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Run every experiment in docs/results.md and save the results as small JSON files.
+"""Run every experiment in RESULTS.md and save the results as small JSON files.
 
     python scripts/run_experiments.py data/processed/slice-30k-v2 results
 
 It trains the predictors, picks the Agentix-style cutoff for each setting on
 VALIDATION tasks, and then runs every scheduler on TEST tasks. Predictions go to
 WORK (default data/predictions/experiments). Both folders must be new. This takes
-about 15 minutes on a laptop and runs no agent model.
+about 30 minutes on a laptop and runs no agent model.
 """
 
 import argparse
